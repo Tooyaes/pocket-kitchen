@@ -8,6 +8,7 @@ import {
   getRoomCodeFromUrl,
   NetworkClient,
 } from './network.js';
+import { isPortraitMobileViewport, tryLockLandscape } from './orientation.js';
 import { KitchenRenderer } from './renderer.js';
 
 function el<T extends HTMLElement>(id: string): T {
@@ -16,6 +17,7 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
+const rotateOverlay = el<HTMLElement>('rotate-overlay');
 const lobbyScreen = el<HTMLElement>('lobby-screen');
 const gameScreen = el<HTMLElement>('game-screen');
 const resultModal = el<HTMLElement>('result-modal');
@@ -42,6 +44,7 @@ const btnStartSolo = el<HTMLButtonElement>('btn-start-solo');
 const btnLeaveRoom = el<HTMLButtonElement>('btn-leave-room');
 
 const ordersBar = el<HTMLElement>('orders-bar');
+const hudRoom = el<HTMLElement>('hud-room');
 const hudScore = el<HTMLElement>('hud-score');
 const hudServed = el<HTMLElement>('hud-served');
 const hudTimer = el<HTMLElement>('hud-timer');
@@ -64,7 +67,9 @@ let currentRoomCode: string | null = null;
 let latestSnapshot: GameSnapshot | null = null;
 let lastEventId: string | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let resizeFollowupTimer: ReturnType<typeof setTimeout> | null = null;
 let autoJoinAttempted = false;
+let isPortraitBlocked = false;
 
 const network = new NetworkClient({
   onConnect: () => {
@@ -109,6 +114,40 @@ const inputController = new InputController(
   },
 );
 
+function isGamePlayable(): boolean {
+  return (
+    !isPortraitBlocked &&
+    !gameScreen.classList.contains('hidden') &&
+    resultModal.classList.contains('hidden') &&
+    latestSnapshot?.phase === 'playing'
+  );
+}
+
+function scheduleCanvasResize(): void {
+  if (!latestSnapshot || gameScreen.classList.contains('hidden')) return;
+  const { width, height } = latestSnapshot;
+  requestAnimationFrame(() => {
+    if (!gameScreen.classList.contains('hidden')) {
+      renderer.resize(width, height);
+    }
+  });
+  if (resizeFollowupTimer) clearTimeout(resizeFollowupTimer);
+  resizeFollowupTimer = setTimeout(() => {
+    if (latestSnapshot && !gameScreen.classList.contains('hidden')) {
+      renderer.resize(latestSnapshot.width, latestSnapshot.height);
+    }
+  }, 180);
+}
+
+function syncOrientationState(): void {
+  isPortraitBlocked = isPortraitMobileViewport(window.innerWidth, window.innerHeight);
+  rotateOverlay.classList.toggle('hidden', !isPortraitBlocked);
+  inputController.setEnabled(isGamePlayable());
+  if (!isPortraitBlocked) {
+    scheduleCanvasResize();
+  }
+}
+
 function showLobbyError(msg: string | null): void {
   if (!msg) {
     lobbyError.classList.add('hidden');
@@ -146,18 +185,13 @@ function showGameView(): void {
   lobbyScreen.classList.add('hidden');
   gameScreen.classList.remove('hidden');
   resultModal.classList.add('hidden');
-  inputController.setEnabled(true);
-  if (latestSnapshot) {
-    requestAnimationFrame(() => {
-      if (latestSnapshot) {
-        renderer.resize(latestSnapshot.width, latestSnapshot.height);
-      }
-    });
-  }
+  inputController.setEnabled(isGamePlayable());
+  scheduleCanvasResize();
 }
 
 function handleRoomSummary(summary: RoomSummary): void {
   currentRoomCode = summary.roomCode;
+  hudRoom.textContent = summary.roomCode;
   showLobbyError(null);
 
   entryPanel.classList.add('hidden');
@@ -211,7 +245,6 @@ function handleGameSnapshot(snapshot: GameSnapshot): void {
   if (snapshot.phase === 'playing') {
     if (wasHidden || !resultModal.classList.contains('hidden')) {
       showGameView();
-      renderer.resize(snapshot.width, snapshot.height);
     }
   } else if (snapshot.phase === 'finished' && snapshot.result) {
     inputController.setEnabled(false);
@@ -243,6 +276,7 @@ function handleGameSnapshot(snapshot: GameSnapshot): void {
 }
 
 function updateHud(snapshot: GameSnapshot): void {
+  hudRoom.textContent = snapshot.roomCode;
   hudScore.textContent = String(snapshot.score);
   hudServed.textContent = String(snapshot.servedCount);
   hudTimer.textContent = formatTimer(snapshot.timeRemaining);
@@ -310,6 +344,7 @@ async function joinExistingRoom(code: string): Promise<void> {
 // ==================== UI Event Bindings ====================
 
 btnCreateRoom.addEventListener('click', async () => {
+  void tryLockLandscape();
   showLobbyError(null);
   btnCreateRoom.disabled = true;
   const res = await network.createRoom();
@@ -325,6 +360,7 @@ btnCreateRoom.addEventListener('click', async () => {
 
 joinForm.addEventListener('submit', (e) => {
   e.preventDefault();
+  void tryLockLandscape();
   const code = inputRoomCode.value.replace(/\D/g, '').slice(0, 4);
   if (code.length !== 4) {
     showLobbyError('4桁の数字コードを入力してください');
@@ -350,6 +386,7 @@ btnCopyLink.addEventListener('click', async () => {
 });
 
 btnStartCoop.addEventListener('click', async () => {
+  void tryLockLandscape();
   showLobbyError(null);
   const res = await network.startGame(false);
   if (!res.ok) {
@@ -358,6 +395,7 @@ btnStartCoop.addEventListener('click', async () => {
 });
 
 btnStartSolo.addEventListener('click', async () => {
+  void tryLockLandscape();
   showLobbyError(null);
   const res = await network.startGame(true);
   if (!res.ok) {
@@ -369,12 +407,14 @@ btnLeaveRoom.addEventListener('click', () => {
   network.leaveRoom();
   currentRoomCode = null;
   latestSnapshot = null;
+  hudRoom.textContent = '----';
   entryPanel.classList.remove('hidden');
   waitingPanel.classList.add('hidden');
   window.history.replaceState({}, '', window.location.pathname);
 });
 
 btnRematch.addEventListener('click', async () => {
+  void tryLockLandscape();
   const res = await network.rematch();
   if (!res.ok) {
     showToast(res.error ?? '再戦を開始できませんでした', 'danger');
@@ -392,11 +432,12 @@ btnBackLobby.addEventListener('click', async () => {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('gesturechange', (e) => e.preventDefault());
 
-window.addEventListener('resize', () => {
-  if (latestSnapshot && !gameScreen.classList.contains('hidden')) {
-    renderer.resize(latestSnapshot.width, latestSnapshot.height);
-  }
-});
+window.addEventListener('resize', syncOrientationState);
+window.addEventListener('orientationchange', syncOrientationState);
+window.visualViewport?.addEventListener('resize', syncOrientationState);
+
+// Initial orientation evaluation
+syncOrientationState();
 
 // 60fps render loop
 function renderLoop(nowMs: number): void {

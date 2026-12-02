@@ -13,82 +13,111 @@
   </head>
   <body>
     <div id="app">
+      <!-- Portrait Rotation Guide Overlay -->
+      <div
+        id="rotate-overlay"
+        class="rotate-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="横向き案内"
+      >
+        <div class="rotate-card">
+          <div class="phone-icon-wrap" aria-hidden="true">
+            <div class="phone-icon">
+              <div class="phone-screen">🍳</div>
+              <div class="phone-bar"></div>
+            </div>
+          </div>
+          <h2 class="rotate-title">スマホを横向きにして遊んでください</h2>
+          <p class="rotate-desc">
+            横持ち（ランドスケープ）でキッチン全体と左右の操作パッドが快適にプレイできます。
+          </p>
+          <p class="rotate-note">※ 端末の画面回転ロックがONの場合は解除してください</p>
+        </div>
+      </div>
+
       <!-- Lobby View -->
       <section id="lobby-screen" class="screen">
         <div class="lobby-card">
-          <header class="brand">
-            <div class="brand-badge">🍳 MVP v1.0</div>
-            <h1>Pocket Kitchen</h1>
-            <p class="subtitle">スマホ2台・2人協力リアルタイムクッキング</p>
-          </header>
+          <div class="lobby-main">
+            <header class="brand">
+              <div class="brand-badge">🍳 MVP v1.0 ・ 横画面プレイ</div>
+              <h1>Pocket Kitchen</h1>
+              <p class="subtitle">スマホ2台・2人協力リアルタイムクッキング</p>
+            </header>
 
-          <div id="connection-pill" class="conn-pill connecting">サーバー接続中...</div>
-          <div id="lobby-error" class="error-banner hidden" role="alert"></div>
+            <div id="connection-pill" class="conn-pill connecting">サーバー接続中...</div>
+            <div id="lobby-error" class="error-banner hidden" role="alert"></div>
 
-          <!-- Entry Panel (before joining a room) -->
-          <div id="entry-panel" class="panel">
-            <button id="btn-create-room" class="btn btn-primary btn-lg" type="button">
-              ルームをつくる（4桁コード発行）
-            </button>
+            <!-- Entry Panel (before joining a room) -->
+            <div id="entry-panel" class="panel">
+              <button id="btn-create-room" class="btn btn-primary btn-lg" type="button">
+                ルームをつくる（4桁コード発行）
+              </button>
 
-            <div class="divider"><span>または 2人目として参加</span></div>
+              <div class="divider"><span>または 2人目として参加</span></div>
 
-            <form id="join-form" class="join-row" autocomplete="off">
-              <input
-                id="input-room-code"
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                maxlength="4"
-                placeholder="4桁コード (例: 4829)"
-                aria-label="4桁ルームコード"
-              />
-              <button id="btn-join-room" class="btn btn-secondary" type="submit">参加</button>
-            </form>
-          </div>
-
-          <!-- Waiting Room Panel (inside a room) -->
-          <div id="waiting-panel" class="panel hidden">
-            <div class="room-code-box">
-              <div class="room-code-label">ルームコード</div>
-              <div id="display-room-code" class="room-code-value">----</div>
-              <div class="share-row">
-                <input id="share-url-input" type="text" readonly aria-label="共有URL" />
-                <button id="btn-copy-link" class="btn btn-accent" type="button">リンクをコピー</button>
-              </div>
-              <div id="copy-feedback" class="copy-feedback" aria-live="polite"></div>
+              <form id="join-form" class="join-row" autocomplete="off">
+                <input
+                  id="input-room-code"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  maxlength="4"
+                  placeholder="4桁コード (例: 4829)"
+                  aria-label="4桁ルームコード"
+                />
+                <button id="btn-join-room" class="btn btn-secondary" type="submit">参加</button>
+              </form>
             </div>
 
-            <div class="players-grid">
-              <div id="slot-1" class="player-slot empty">
-                <span class="chef-dot p1"></span>
-                <div class="slot-info">
-                  <div class="slot-name">プレイヤー1（赤シェフ）</div>
-                  <div class="slot-status">待機中...</div>
+            <!-- Waiting Room Panel (inside a room) -->
+            <div id="waiting-panel" class="panel hidden">
+              <div class="room-code-box">
+                <div class="room-code-top">
+                  <span class="room-code-label">ルームコード</span>
+                  <span id="display-room-code" class="room-code-value">----</span>
                 </div>
-              </div>
-              <div id="slot-2" class="player-slot empty">
-                <span class="chef-dot p2"></span>
-                <div class="slot-info">
-                  <div class="slot-name">プレイヤー2（青シェフ）</div>
-                  <div class="slot-status">2人目を待っています...</div>
+                <div class="share-row">
+                  <input id="share-url-input" type="text" readonly aria-label="共有URL" />
+                  <button id="btn-copy-link" class="btn btn-accent" type="button">リンクをコピー</button>
                 </div>
+                <div id="copy-feedback" class="copy-feedback" aria-live="polite"></div>
               </div>
-            </div>
 
-            <div class="start-actions">
-              <button id="btn-start-coop" class="btn btn-primary btn-lg" type="button" disabled>
-                2人でゲーム開始
-              </button>
-              <button id="btn-start-solo" class="btn btn-outline" type="button">
-                1人で練習開始（動作確認用）
-              </button>
-              <button id="btn-leave-room" class="btn btn-ghost" type="button">ルームを出る</button>
+              <div class="players-grid">
+                <div id="slot-1" class="player-slot empty">
+                  <span class="chef-dot p1"></span>
+                  <div class="slot-info">
+                    <div class="slot-name">プレイヤー1（赤シェフ）</div>
+                    <div class="slot-status">待機中...</div>
+                  </div>
+                </div>
+                <div id="slot-2" class="player-slot empty">
+                  <span class="chef-dot p2"></span>
+                  <div class="slot-info">
+                    <div class="slot-name">プレイヤー2（青シェフ）</div>
+                    <div class="slot-status">2人目を待っています...</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="start-actions">
+                <button id="btn-start-coop" class="btn btn-primary btn-lg" type="button" disabled>
+                  2人でゲーム開始
+                </button>
+                <div class="start-secondary-row">
+                  <button id="btn-start-solo" class="btn btn-outline" type="button">
+                    1人で練習開始
+                  </button>
+                  <button id="btn-leave-room" class="btn btn-ghost" type="button">ルームを出る</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <!-- Recipe Cheat Sheet -->
-          <div class="recipe-guide">
+          <aside class="recipe-guide">
             <div class="guide-title">ステージ1 メニュー（3種類）</div>
             <div class="recipe-list">
               <div class="recipe-pill">
@@ -107,15 +136,19 @@
             <p class="guide-tip">
               💡 生肉はコンロで焼き（焦げ注意！）、チーズ・野菜はまな板で切って皿に盛り付けよう。提供後に返却された汚れた皿はシンクで洗って再利用！
             </p>
-          </div>
+          </aside>
         </div>
       </section>
 
-      <!-- Game View -->
+      <!-- Game View (Landscape-First 3-Column Deck) -->
       <section id="game-screen" class="screen hidden">
         <header id="hud">
           <div id="orders-bar" class="orders-bar" aria-label="注文一覧"></div>
           <div class="hud-stats">
+            <div class="stat-chip room-chip" title="ルームコード">
+              <span class="stat-label">ROOM</span>
+              <span id="hud-room" class="stat-value">----</span>
+            </div>
             <div class="stat-chip score-chip">
               <span class="stat-label">SCORE</span>
               <span id="hud-score" class="stat-value">0</span>
@@ -131,33 +164,39 @@
           </div>
         </header>
 
-        <main id="stage-area">
-          <div id="canvas-shell">
-            <canvas id="game-canvas"></canvas>
-            <div id="toast-banner" class="toast-banner hidden"></div>
-          </div>
-          <div class="desktop-hint">
-            PC操作: WASD / 矢印 = 移動 ・ Space = 持つ/置く ・ E / Shift = 切る/洗う
-          </div>
-        </main>
-
-        <!-- Mobile Touch Controls -->
-        <div id="touch-controls">
-          <div id="joystick-zone" class="joystick-zone" aria-label="移動ジョイスティック">
-            <div id="joystick-base" class="joystick-base">
-              <div id="joystick-knob" class="joystick-knob"></div>
+        <div id="play-deck">
+          <!-- Left Thumb Pad: Virtual Joystick -->
+          <div id="left-pad" class="side-pad left-pad">
+            <div id="joystick-zone" class="joystick-zone" aria-label="移動ジョイスティック">
+              <div id="joystick-base" class="joystick-base">
+                <div id="joystick-knob" class="joystick-knob"></div>
+              </div>
             </div>
           </div>
 
-          <div class="action-buttons">
-            <button id="btn-action" class="action-btn btn-work" type="button">
-              <span class="action-icon">🔪</span>
-              <span class="action-text">切る/洗う</span>
-            </button>
-            <button id="btn-interact" class="action-btn btn-grab" type="button">
-              <span class="action-icon">🤲</span>
-              <span class="action-text">持つ/置く</span>
-            </button>
+          <!-- Center Stage: Maximized Kitchen Canvas -->
+          <main id="stage-area">
+            <div id="canvas-shell">
+              <canvas id="game-canvas"></canvas>
+              <div id="toast-banner" class="toast-banner hidden"></div>
+            </div>
+            <div class="desktop-hint">
+              PC操作: WASD / 矢印 = 移動 ・ Space = 持つ/置く ・ E / Shift = 切る/洗う
+            </div>
+          </main>
+
+          <!-- Right Thumb Pad: Action Buttons -->
+          <div id="right-pad" class="side-pad right-pad">
+            <div class="action-buttons">
+              <button id="btn-action" class="action-btn btn-work" type="button">
+                <span class="action-icon">🔪</span>
+                <span class="action-text">切る/洗う</span>
+              </button>
+              <button id="btn-interact" class="action-btn btn-grab" type="button">
+                <span class="action-icon">🤲</span>
+                <span class="action-text">持つ/置く</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -165,33 +204,37 @@
       <!-- Result Modal -->
       <div id="result-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
         <div class="result-card">
-          <div class="result-title">タイムアップ！</div>
-          <div id="result-stars" class="result-stars">★★★</div>
-          <div class="result-score-box">
-            <div class="result-score-label">トータルスコア</div>
-            <div id="result-score" class="result-score-value">0</div>
-          </div>
-          <div class="result-stats">
-            <div class="result-stat">
-              <span>提供数</span>
-              <strong id="result-served">0</strong>
-            </div>
-            <div class="result-stat">
-              <span>時間切れ</span>
-              <strong id="result-missed">0</strong>
-            </div>
-            <div class="result-stat">
-              <span>最大連続</span>
-              <strong id="result-streak">0</strong>
+          <div class="result-summary">
+            <div class="result-title">タイムアップ！</div>
+            <div id="result-stars" class="result-stars">★★★</div>
+            <div class="result-score-box">
+              <div class="result-score-label">トータルスコア</div>
+              <div id="result-score" class="result-score-value">0</div>
             </div>
           </div>
-          <div class="result-actions">
-            <button id="btn-rematch" class="btn btn-primary btn-lg" type="button">
-              もう一度遊ぶ（再戦）
-            </button>
-            <button id="btn-back-lobby" class="btn btn-outline" type="button">
-              ロビーへ戻る
-            </button>
+          <div class="result-details">
+            <div class="result-stats">
+              <div class="result-stat">
+                <span>提供数</span>
+                <strong id="result-served">0</strong>
+              </div>
+              <div class="result-stat">
+                <span>時間切れ</span>
+                <strong id="result-missed">0</strong>
+              </div>
+              <div class="result-stat">
+                <span>最大連続</span>
+                <strong id="result-streak">0</strong>
+              </div>
+            </div>
+            <div class="result-actions">
+              <button id="btn-rematch" class="btn btn-primary btn-lg" type="button">
+                もう一度遊ぶ（再戦）
+              </button>
+              <button id="btn-back-lobby" class="btn btn-outline" type="button">
+                ロビーへ戻る
+              </button>
+            </div>
           </div>
         </div>
       </div>
