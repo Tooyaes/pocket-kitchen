@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#1e1b18" />
+    <title>Pocket Kitchen — 2人協力クッキング</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Lobby View -->
+      <section id="lobby-screen" class="screen">
+        <div class="lobby-card">
+          <header class="brand">
+            <div class="brand-badge">🍳 MVP v1.0</div>
+            <h1>Pocket Kitchen</h1>
+            <p class="subtitle">スマホ2台・2人協力リアルタイムクッキング</p>
+          </header>
+
+          <div id="connection-pill" class="conn-pill connecting">サーバー接続中...</div>
+          <div id="lobby-error" class="error-banner hidden" role="alert"></div>
+
+          <!-- Entry Panel (before joining a room) -->
+          <div id="entry-panel" class="panel">
+            <button id="btn-create-room" class="btn btn-primary btn-lg" type="button">
+              ルームをつくる（4桁コード発行）
+            </button>
+
+            <div class="divider"><span>または 2人目として参加</span></div>
+
+            <form id="join-form" class="join-row" autocomplete="off">
+              <input
+                id="input-room-code"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                maxlength="4"
+                placeholder="4桁コード (例: 4829)"
+                aria-label="4桁ルームコード"
+              />
+              <button id="btn-join-room" class="btn btn-secondary" type="submit">参加</button>
+            </form>
+          </div>
+
+          <!-- Waiting Room Panel (inside a room) -->
+          <div id="waiting-panel" class="panel hidden">
+            <div class="room-code-box">
+              <div class="room-code-label">ルームコード</div>
+              <div id="display-room-code" class="room-code-value">----</div>
+              <div class="share-row">
+                <input id="share-url-input" type="text" readonly aria-label="共有URL" />
+                <button id="btn-copy-link" class="btn btn-accent" type="button">リンクをコピー</button>
+              </div>
+              <div id="copy-feedback" class="copy-feedback" aria-live="polite"></div>
+            </div>
+
+            <div class="players-grid">
+              <div id="slot-1" class="player-slot empty">
+                <span class="chef-dot p1"></span>
+                <div class="slot-info">
+                  <div class="slot-name">プレイヤー1（赤シェフ）</div>
+                  <div class="slot-status">待機中...</div>
+                </div>
+              </div>
+              <div id="slot-2" class="player-slot empty">
+                <span class="chef-dot p2"></span>
+                <div class="slot-info">
+                  <div class="slot-name">プレイヤー2（青シェフ）</div>
+                  <div class="slot-status">2人目を待っています...</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="start-actions">
+              <button id="btn-start-coop" class="btn btn-primary btn-lg" type="button" disabled>
+                2人でゲーム開始
+              </button>
+              <button id="btn-start-solo" class="btn btn-outline" type="button">
+                1人で練習開始（動作確認用）
+              </button>
+              <button id="btn-leave-room" class="btn btn-ghost" type="button">ルームを出る</button>
+            </div>
+          </div>
+
+          <!-- Recipe Cheat Sheet -->
+          <div class="recipe-guide">
+            <div class="guide-title">ステージ1 メニュー（3種類）</div>
+            <div class="recipe-list">
+              <div class="recipe-pill">
+                <strong>シンプル</strong>
+                <span>バンズ + 焼パティ</span>
+              </div>
+              <div class="recipe-pill">
+                <strong>チーズ</strong>
+                <span>バンズ + 焼パティ + 切チーズ</span>
+              </div>
+              <div class="recipe-pill">
+                <strong>クラシック</strong>
+                <span>バンズ + 焼パティ + 切レタス + 切トマト</span>
+              </div>
+            </div>
+            <p class="guide-tip">
+              💡 生肉はコンロで焼き（焦げ注意！）、チーズ・野菜はまな板で切って皿に盛り付けよう。提供後に返却された汚れた皿はシンクで洗って再利用！
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game View -->
+      <section id="game-screen" class="screen hidden">
+        <header id="hud">
+          <div id="orders-bar" class="orders-bar" aria-label="注文一覧"></div>
+          <div class="hud-stats">
+            <div class="stat-chip score-chip">
+              <span class="stat-label">SCORE</span>
+              <span id="hud-score" class="stat-value">0</span>
+            </div>
+            <div class="stat-chip served-chip">
+              <span class="stat-label">提供</span>
+              <span id="hud-served" class="stat-value">0</span>
+            </div>
+            <div id="hud-timer-chip" class="stat-chip timer-chip">
+              <span class="stat-label">残り</span>
+              <span id="hud-timer" class="stat-value">03:00</span>
+            </div>
+          </div>
+        </header>
+
+        <main id="stage-area">
+          <div id="canvas-shell">
+            <canvas id="game-canvas"></canvas>
+            <div id="toast-banner" class="toast-banner hidden"></div>
+          </div>
+          <div class="desktop-hint">
+            PC操作: WASD / 矢印 = 移動 ・ Space = 持つ/置く ・ E / Shift = 切る/洗う
+          </div>
+        </main>
+
+        <!-- Mobile Touch Controls -->
+        <div id="touch-controls">
+          <div id="joystick-zone" class="joystick-zone" aria-label="移動ジョイスティック">
+            <div id="joystick-base" class="joystick-base">
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+          </div>
+
+          <div class="action-buttons">
+            <button id="btn-action" class="action-btn btn-work" type="button">
+              <span class="action-icon">🔪</span>
+              <span class="action-text">切る/洗う</span>
+            </button>
+            <button id="btn-interact" class="action-btn btn-grab" type="button">
+              <span class="action-icon">🤲</span>
+              <span class="action-text">持つ/置く</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Result Modal -->
+      <div id="result-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+        <div class="result-card">
+          <div class="result-title">タイムアップ！</div>
+          <div id="result-stars" class="result-stars">★★★</div>
+          <div class="result-score-box">
+            <div class="result-score-label">トータルスコア</div>
+            <div id="result-score" class="result-score-value">0</div>
+          </div>
+          <div class="result-stats">
+            <div class="result-stat">
+              <span>提供数</span>
+              <strong id="result-served">0</strong>
+            </div>
+            <div class="result-stat">
+              <span>時間切れ</span>
+              <strong id="result-missed">0</strong>
+            </div>
+            <div class="result-stat">
+              <span>最大連続</span>
+              <strong id="result-streak">0</strong>
+            </div>
+          </div>
+          <div class="result-actions">
+            <button id="btn-rematch" class="btn btn-primary btn-lg" type="button">
+              もう一度遊ぶ（再戦）
+            </button>
+            <button id="btn-back-lobby" class="btn btn-outline" type="button">
+              ロビーへ戻る
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>
