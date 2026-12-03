@@ -109,7 +109,7 @@ npm test
 1. このリポジトリを GitHub にプッシュします。
 2. [Render](https://render.com/) ダッシュボードで **New → Blueprint**（または **Web Service**）を選択し、リポジトリを接続します。
 3. 同梱の `render.yaml` により以下が自動設定されます：
-   - Build Command: `npm ci && npm run build`
+   - Build Command: `npm ci --include=dev && npm run build`
    - Start Command: `npm start`
    - Health Check Path: `/api/health`
    - Plan: `free`
