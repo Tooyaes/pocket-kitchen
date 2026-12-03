@@ -1,5 +1,4 @@
 import './styles.css';
-import { getRecipeById } from '../shared/recipes.js';
 import type { GameSnapshot, RoomSummary } from '../shared/types.js';
 import { InputController } from './input.js';
 import {
@@ -8,6 +7,7 @@ import {
   getRoomCodeFromUrl,
   NetworkClient,
 } from './network.js';
+import { OrdersHudController } from './ordersHud.js';
 import { isPortraitMobileViewport, tryLockLandscape } from './orientation.js';
 import { KitchenRenderer } from './renderer.js';
 
@@ -62,21 +62,30 @@ const btnBackLobby = el<HTMLButtonElement>('btn-back-lobby');
 const canvasShell = el<HTMLElement>('canvas-shell');
 const canvas = el<HTMLCanvasElement>('game-canvas');
 const renderer = new KitchenRenderer(canvas, canvasShell);
+const ordersHud = new OrdersHudController(ordersBar);
 
 let currentRoomCode: string | null = null;
 let latestSnapshot: GameSnapshot | null = null;
 let lastEventId: string | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let resizeRafId: number | null = null;
 let resizeFollowupTimer: ReturnType<typeof setTimeout> | null = null;
 let autoJoinAttempted = false;
 let isPortraitBlocked = false;
+let rejoinInFlight = false;
 
 const network = new NetworkClient({
   onConnect: () => {
     connPill.textContent = 'オンライン接続済み';
     connPill.className = 'conn-pill connected';
 
-    // Auto-join if ?room=XXXX is present in URL
+    // Automatically rejoin the current room after transient mobile / network disconnect
+    if (currentRoomCode) {
+      void rejoinExistingRoom(currentRoomCode);
+      return;
+    }
+
+    // Auto-join if ?room=XXXX is present in URL on first connect
     const urlRoom = getRoomCodeFromUrl();
     if (urlRoom && !autoJoinAttempted && !currentRoomCode) {
       autoJoinAttempted = true;
@@ -86,6 +95,13 @@ const network = new NetworkClient({
   },
   onDisconnect: () => {
     connPill.textContent = '再接続中...';
+    connPill.className = 'conn-pill disconnected';
+    if (!gameScreen.classList.contains('hidden')) {
+      showToast('通信が切れました。再接続中...', 'warn');
+    }
+  },
+  onConnectError: () => {
+    connPill.textContent = '接続エラー・再試行中...';
     connPill.className = 'conn-pill disconnected';
   },
   onRoomUpdated: (summary) => {
@@ -99,13 +115,17 @@ const network = new NetworkClient({
   },
 });
 
+const joyZoneEl = el('joystick-zone');
+const btnInteractEl = el('btn-interact');
+const btnActionEl = el('btn-action');
+
 const inputController = new InputController(
   {
-    joyZone: el('joystick-zone'),
+    joyZone: joyZoneEl,
     joyBase: el('joystick-base'),
     joyKnob: el('joystick-knob'),
-    btnInteract: el('btn-interact'),
-    btnAction: el('btn-action'),
+    btnInteract: btnInteractEl,
+    btnAction: btnActionEl,
   },
   {
     onInputChange: (input) => network.sendInput(input),
@@ -113,6 +133,14 @@ const inputController = new InputController(
     onActionTap: () => network.sendActionTap(),
   },
 );
+
+function blurActiveInputAndResetScroll(): void {
+  const active = document.activeElement as HTMLElement | null;
+  if (active && typeof active.blur === 'function' && active !== document.body) {
+    active.blur();
+  }
+  window.scrollTo(0, 0);
+}
 
 function isGamePlayable(): boolean {
   return (
@@ -125,14 +153,19 @@ function isGamePlayable(): boolean {
 
 function scheduleCanvasResize(): void {
   if (!latestSnapshot || gameScreen.classList.contains('hidden')) return;
-  const { width, height } = latestSnapshot;
-  requestAnimationFrame(() => {
-    if (!gameScreen.classList.contains('hidden')) {
-      renderer.resize(width, height);
-    }
-  });
+  if (window.visualViewport && window.visualViewport.scale > 1.05) return;
+
+  if (resizeRafId === null) {
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = null;
+      if (latestSnapshot && !gameScreen.classList.contains('hidden')) {
+        renderer.resize(latestSnapshot.width, latestSnapshot.height);
+      }
+    });
+  }
   if (resizeFollowupTimer) clearTimeout(resizeFollowupTimer);
   resizeFollowupTimer = setTimeout(() => {
+    resizeFollowupTimer = null;
     if (latestSnapshot && !gameScreen.classList.contains('hidden')) {
       renderer.resize(latestSnapshot.width, latestSnapshot.height);
     }
@@ -181,11 +214,31 @@ function showLobbyView(): void {
   inputController.setEnabled(false);
 }
 
+function resetToLobbyEntry(errorMessage?: string): void {
+  currentRoomCode = null;
+  latestSnapshot = null;
+  lastEventId = null;
+  ordersHud.clear();
+  hudRoom.textContent = '----';
+  entryPanel.classList.remove('hidden');
+  waitingPanel.classList.add('hidden');
+  showLobbyView();
+  window.history.replaceState({}, '', window.location.pathname);
+  if (errorMessage) {
+    showLobbyError(errorMessage);
+  }
+}
+
 function showGameView(): void {
+  blurActiveInputAndResetScroll();
   lobbyScreen.classList.add('hidden');
   gameScreen.classList.remove('hidden');
   resultModal.classList.add('hidden');
   inputController.setEnabled(isGamePlayable());
+  // Synchronous resize right after unhiding prevents a 1-frame zoomed/unscaled canvas flash
+  if (latestSnapshot) {
+    renderer.resize(latestSnapshot.width, latestSnapshot.height);
+  }
   scheduleCanvasResize();
 }
 
@@ -201,16 +254,18 @@ function handleRoomSummary(summary: RoomSummary): void {
 
   const p1 = summary.members.find((m) => m.slot === 1);
   const p2 = summary.members.find((m) => m.slot === 2);
-  const myId = network.getSocketId();
+  const myId = network.getClientId();
 
   updateSlotCard(slot1El, p1, myId, 'プレイヤー1（赤シェフ）', '待機中...');
   updateSlotCard(slot2El, p2, myId, 'プレイヤー2（青シェフ）', '2人目を待っています...');
 
-  btnStartCoop.disabled = summary.members.length < 2;
+  const connectedCount = summary.members.filter((m) => m.connected).length;
+  btnStartCoop.disabled = connectedCount < 2;
   btnStartSolo.classList.toggle('hidden', summary.members.length >= 2);
 
   if (summary.phase === 'lobby') {
     latestSnapshot = null;
+    ordersHud.clear();
     showLobbyView();
   }
 }
@@ -229,7 +284,11 @@ function updateSlotCard(
     card.classList.add('joined');
     card.classList.remove('empty');
     nameEl.textContent = member.id === myId ? `${fallbackTitle} (あなた)` : fallbackTitle;
-    statusEl.textContent = member.isHost ? '参加済み・ホスト' : '参加済み';
+    if (!member.connected) {
+      statusEl.textContent = '一時切断・再接続待ち...';
+    } else {
+      statusEl.textContent = member.isHost ? '参加済み・ホスト' : '参加済み';
+    }
   } else {
     card.classList.remove('joined');
     card.classList.add('empty');
@@ -245,8 +304,13 @@ function handleGameSnapshot(snapshot: GameSnapshot): void {
   if (snapshot.phase === 'playing') {
     if (wasHidden || !resultModal.classList.contains('hidden')) {
       showGameView();
+    } else {
+      inputController.setEnabled(isGamePlayable());
     }
   } else if (snapshot.phase === 'finished' && snapshot.result) {
+    if (wasHidden) {
+      showGameView();
+    }
     inputController.setEnabled(false);
     const r = snapshot.result;
     resultStars.textContent = '★'.repeat(r.stars) + '☆'.repeat(3 - r.stars);
@@ -282,49 +346,7 @@ function updateHud(snapshot: GameSnapshot): void {
   hudTimer.textContent = formatTimer(snapshot.timeRemaining);
   hudTimerChip.classList.toggle('low', snapshot.timeRemaining <= 30);
 
-  ordersBar.innerHTML = '';
-  for (const order of snapshot.orders) {
-    const recipe = getRecipeById(order.recipeId);
-    if (!recipe) continue;
-
-    const ratio = Math.max(0, Math.min(1, order.timeRemaining / Math.max(1, order.timeLimit)));
-    const barColor = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#f59e0b' : '#ef4444';
-
-    const card = document.createElement('div');
-    card.className = `order-card${ratio <= 0.25 ? ' urgent' : ''}`;
-
-    const header = document.createElement('div');
-    header.className = 'order-header';
-    const title = document.createElement('span');
-    title.className = 'order-title';
-    title.textContent = recipe.shortName;
-    const sec = document.createElement('span');
-    sec.className = 'order-time-sec';
-    sec.textContent = `${Math.ceil(order.timeRemaining)}s`;
-    header.append(title, sec);
-
-    const ingList = document.createElement('div');
-    ingList.className = 'order-ingredients';
-    for (const req of recipe.requirements) {
-      const badge = document.createElement('span');
-      badge.className = 'ing-badge';
-      const dot = document.createElement('span');
-      dot.className = `ing-dot ${req.ingredient}`;
-      badge.append(dot, document.createTextNode(req.label));
-      ingList.append(badge);
-    }
-
-    const track = document.createElement('div');
-    track.className = 'order-bar-track';
-    const fill = document.createElement('div');
-    fill.className = 'order-bar-fill';
-    fill.style.width = `${Math.round(ratio * 100)}%`;
-    fill.style.background = barColor;
-    track.append(fill);
-
-    card.append(header, ingList, track);
-    ordersBar.append(card);
-  }
+  ordersHud.update(snapshot.orders);
 }
 
 async function joinExistingRoom(code: string): Promise<void> {
@@ -338,6 +360,44 @@ async function joinExistingRoom(code: string): Promise<void> {
   }
   if (res.summary) {
     handleRoomSummary(res.summary);
+  }
+  if (res.snapshot) {
+    handleGameSnapshot(res.snapshot);
+  }
+}
+
+async function rejoinExistingRoom(code: string): Promise<void> {
+  if (rejoinInFlight) return;
+  rejoinInFlight = true;
+  const wasInGame = !gameScreen.classList.contains('hidden');
+  const res = await network.rejoinRoom(code);
+  rejoinInFlight = false;
+
+  if (!res.ok) {
+    if (res.errorCode === 'TIMEOUT') {
+      if (wasInGame) {
+        showToast('再接続がタイムアウトしました。通信環境を確認してください', 'warn');
+      } else {
+        showLobbyError(res.error ?? '再接続がタイムアウトしました');
+      }
+      return;
+    }
+    resetToLobbyEntry(
+      res.error
+        ? `${res.error}（新しくルームを作成するか、もう一度参加してください）`
+        : 'ルームが終了しました。新しく作成するか再参加してください',
+    );
+    return;
+  }
+
+  if (res.summary) {
+    handleRoomSummary(res.summary);
+  }
+  if (res.snapshot) {
+    handleGameSnapshot(res.snapshot);
+  }
+  if (wasInGame) {
+    showToast('再接続しました', 'success');
   }
 }
 
@@ -360,6 +420,7 @@ btnCreateRoom.addEventListener('click', async () => {
 
 joinForm.addEventListener('submit', (e) => {
   e.preventDefault();
+  blurActiveInputAndResetScroll();
   void tryLockLandscape();
   const code = inputRoomCode.value.replace(/\D/g, '').slice(0, 4);
   if (code.length !== 4) {
@@ -405,12 +466,7 @@ btnStartSolo.addEventListener('click', async () => {
 
 btnLeaveRoom.addEventListener('click', () => {
   network.leaveRoom();
-  currentRoomCode = null;
-  latestSnapshot = null;
-  hudRoom.textContent = '----';
-  entryPanel.classList.remove('hidden');
-  waitingPanel.classList.add('hidden');
-  window.history.replaceState({}, '', window.location.pathname);
+  resetToLobbyEntry();
 });
 
 btnRematch.addEventListener('click', async () => {
@@ -428,13 +484,72 @@ btnBackLobby.addEventListener('click', async () => {
   }
 });
 
-// Prevent pinch zoom & double-tap zoom on iOS Safari
-document.addEventListener('gesturestart', (e) => e.preventDefault());
-document.addEventListener('gesturechange', (e) => e.preventDefault());
+// ==================== Mobile / iOS Safari Zoom & Gesture Protection ====================
+
+const preventGesture = (e: Event) => {
+  e.preventDefault();
+};
+document.addEventListener('gesturestart', preventGesture, { passive: false });
+document.addEventListener('gesturechange', preventGesture, { passive: false });
+document.addEventListener('gestureend', preventGesture, { passive: false });
+
+function isGameControlTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Node)) return false;
+  return (
+    joyZoneEl.contains(target) || btnInteractEl.contains(target) || btnActionEl.contains(target)
+  );
+}
+
+let lastGameTouchEndMs = 0;
+
+// Prevent accidental multi-touch pinch zoom outside the joystick & action buttons
+// while preserving simultaneous 2-thumb joystick + action button play.
+gameScreen.addEventListener(
+  'touchstart',
+  (e) => {
+    if (e.touches.length <= 1) return;
+    const allChangedAreControls = Array.from(e.changedTouches).every((t) =>
+      isGameControlTarget(t.target),
+    );
+    if (!allChangedAreControls) {
+      e.preventDefault();
+    }
+  },
+  { passive: false },
+);
+
+// Prevent pinch zoom & rubber-band viewport scroll during gameplay without blocking PointerEvents
+gameScreen.addEventListener(
+  'touchmove',
+  (e) => {
+    e.preventDefault();
+  },
+  { passive: false },
+);
+
+// Prevent iOS Safari double-tap zoom on rapid tapping (e.g. Chop / Wash button)
+gameScreen.addEventListener(
+  'touchend',
+  (e) => {
+    const now = Date.now();
+    if (e.touches.length === 0 && now - lastGameTouchEndMs <= 300) {
+      e.preventDefault();
+    }
+    lastGameTouchEndMs = now;
+  },
+  { passive: false },
+);
 
 window.addEventListener('resize', syncOrientationState);
 window.addEventListener('orientationchange', syncOrientationState);
 window.visualViewport?.addEventListener('resize', syncOrientationState);
+
+if (typeof ResizeObserver !== 'undefined') {
+  const shellObserver = new ResizeObserver(() => {
+    scheduleCanvasResize();
+  });
+  shellObserver.observe(canvasShell);
+}
 
 // Initial orientation evaluation
 syncOrientationState();
@@ -442,7 +557,7 @@ syncOrientationState();
 // 60fps render loop
 function renderLoop(nowMs: number): void {
   if (latestSnapshot && !gameScreen.classList.contains('hidden')) {
-    renderer.render(latestSnapshot, network.getSocketId(), nowMs);
+    renderer.render(latestSnapshot, network.getClientId(), nowMs);
   }
   requestAnimationFrame(renderLoop);
 }

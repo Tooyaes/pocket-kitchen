@@ -35,6 +35,14 @@ export class KitchenRenderer {
     this.ctx = ctx;
   }
 
+  private lastDisplayW = 0;
+  private lastDisplayH = 0;
+
+  private getDpr(): number {
+    const raw = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+    return Math.min(raw || 1, 2);
+  }
+
   resize(gridW: number, gridH: number): void {
     const availW = Math.max(200, this.shell.clientWidth);
     const availH = Math.max(140, this.shell.clientHeight);
@@ -47,17 +55,41 @@ export class KitchenRenderer {
       displayW = displayH * aspect;
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.style.width = `${Math.floor(displayW)}px`;
-    this.canvas.style.height = `${Math.floor(displayH)}px`;
-    this.canvas.width = Math.round(gridW * TILE_PX * dpr);
-    this.canvas.height = Math.round(gridH * TILE_PX * dpr);
+    const flooredW = Math.floor(displayW);
+    const flooredH = Math.floor(displayH);
+    if (flooredW !== this.lastDisplayW) {
+      this.canvas.style.width = `${flooredW}px`;
+      this.lastDisplayW = flooredW;
+    }
+    if (flooredH !== this.lastDisplayH) {
+      this.canvas.style.height = `${flooredH}px`;
+      this.lastDisplayH = flooredH;
+    }
+
+    const dpr = this.getDpr();
+    const targetWidth = Math.round(gridW * TILE_PX * dpr);
+    const targetHeight = Math.round(gridH * TILE_PX * dpr);
+    if (this.canvas.width !== targetWidth) {
+      this.canvas.width = targetWidth;
+    }
+    if (this.canvas.height !== targetHeight) {
+      this.canvas.height = targetHeight;
+    }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   render(snapshot: GameSnapshot, localPlayerId: string | undefined, nowMs: number): void {
     const stage = getStageById(snapshot.stageId);
     const ctx = this.ctx;
+    const dpr = this.getDpr();
+    const targetWidth = Math.round(snapshot.width * TILE_PX * dpr);
+    const targetHeight = Math.round(snapshot.height * TILE_PX * dpr);
+    if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {
+      this.resize(snapshot.width, snapshot.height);
+    }
+    // Always enforce exact DPR transform at the start of every frame
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
     const totalW = snapshot.width * TILE_PX;
     const totalH = snapshot.height * TILE_PX;
 
@@ -81,9 +113,8 @@ export class KitchenRenderer {
       this.drawStation(station, isTargeted, nowMs);
     }
 
-    // 3. Players (with smooth interpolation)
+    // 3. Players (with smooth interpolation; disconnected players shown translucent with badge)
     for (const player of snapshot.players) {
-      if (!player.connected) continue;
       this.drawPlayer(player, player.id === localPlayerId, nowMs);
     }
 
@@ -472,7 +503,12 @@ export class KitchenRenderer {
 
     const cx = cur.x * TILE_PX;
     const cy = cur.y * TILE_PX;
-    const workShake = player.isWorking ? Math.sin(nowMs / 45) * 3 : 0;
+    const workShake = player.connected && player.isWorking ? Math.sin(nowMs / 45) * 3 : 0;
+
+    ctx.save();
+    if (!player.connected) {
+      ctx.globalAlpha = 0.45;
+    }
 
     // Ground shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
@@ -534,6 +570,29 @@ export class KitchenRenderer {
       const holdX = cx + fx * 22;
       const holdY = cy + fy * 22;
       this.drawHeldItem(player.heldItem, holdX, holdY, 0.88);
+    }
+
+    ctx.restore();
+
+    // Reconnecting badge for temporarily disconnected player
+    if (!player.connected) {
+      ctx.save();
+      const badgeW = 66;
+      const badgeH = 18;
+      const bx = cx - badgeW / 2;
+      const by = cy - 36;
+      ctx.fillStyle = 'rgba(28, 25, 23, 0.88)';
+      this.roundRect(bx, by, badgeW, badgeH, 9);
+      ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('再接続中...', cx, by + badgeH / 2 + 0.5);
+      ctx.restore();
     }
   }
 

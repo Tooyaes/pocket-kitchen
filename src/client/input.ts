@@ -70,6 +70,16 @@ export class InputController {
     this.emitIfChanged(true);
   }
 
+  private safeSetPointerCapture(target: HTMLElement, pointerId: number): void {
+    try {
+      if (typeof target.setPointerCapture === 'function') {
+        target.setPointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore DOMException (NotFoundError / InvalidStateError) on cancelled or synthetic mobile pointers
+    }
+  }
+
   private bindTouchControls(): void {
     const maxRadius = 38;
 
@@ -77,7 +87,7 @@ export class InputController {
       if (!this.enabled || this.joyPointerId !== null) return;
       e.preventDefault();
       this.joyPointerId = e.pointerId;
-      this.joyZone.setPointerCapture(e.pointerId);
+      this.safeSetPointerCapture(this.joyZone, e.pointerId);
       const rect = this.joyBase.getBoundingClientRect();
       this.joyOriginX = rect.left + rect.width / 2;
       this.joyOriginY = rect.top + rect.height / 2;
@@ -101,13 +111,14 @@ export class InputController {
 
     this.joyZone.addEventListener('pointerup', releaseJoystick);
     this.joyZone.addEventListener('pointercancel', releaseJoystick);
+    this.joyZone.addEventListener('lostpointercapture', releaseJoystick);
 
     // Grab / Place button (discrete interact on press)
     this.btnInteract.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
       e.preventDefault();
       this.btnInteract.classList.add('pressed');
-      this.btnInteract.setPointerCapture(e.pointerId);
+      this.safeSetPointerCapture(this.btnInteract, e.pointerId);
       this.callbacks.onInteract();
     });
 
@@ -116,6 +127,7 @@ export class InputController {
     };
     this.btnInteract.addEventListener('pointerup', releaseInteract);
     this.btnInteract.addEventListener('pointercancel', releaseInteract);
+    this.btnInteract.addEventListener('lostpointercapture', releaseInteract);
 
     // Chop / Wash button (supports hold + tap burst)
     this.btnAction.addEventListener('pointerdown', (e) => {
@@ -123,7 +135,7 @@ export class InputController {
       e.preventDefault();
       this.actionPointerIds.add(e.pointerId);
       this.btnAction.classList.add('pressed');
-      this.btnAction.setPointerCapture(e.pointerId);
+      this.safeSetPointerCapture(this.btnAction, e.pointerId);
       this.callbacks.onActionTap();
       this.emitIfChanged();
     });
@@ -137,6 +149,7 @@ export class InputController {
     };
     this.btnAction.addEventListener('pointerup', releaseAction);
     this.btnAction.addEventListener('pointercancel', releaseAction);
+    this.btnAction.addEventListener('lostpointercapture', releaseAction);
   }
 
   private updateJoystick(clientX: number, clientY: number, maxRadius: number): void {

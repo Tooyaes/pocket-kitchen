@@ -45,10 +45,15 @@ describe('Express + Socket.IO server integration', () => {
     }
   });
 
-  async function startTestServer(matchDurationSec = 1.2): Promise<string> {
+  async function startTestServer(
+    matchDurationSec = 1.2,
+    extra: { lobbyGraceMs?: number; playingGraceMs?: number } = {},
+  ): Promise<string> {
     server = createPocketKitchenServer({
       tickRateHz: 20,
       matchDurationSec,
+      lobbyGraceMs: extra.lobbyGraceMs,
+      playingGraceMs: extra.playingGraceMs,
       rng: () => 0.2567,
     });
     await new Promise<void>((resolve) => {
@@ -176,5 +181,104 @@ describe('Express + Socket.IO server integration', () => {
     const snap = await statePromise;
     expect(snap.players).toHaveLength(1);
     expect(snap.soloMode).toBe(true);
+  });
+
+  it('supports host lobby grace period and mid-game guest auto-rejoin via persistent clientId', async () => {
+    const baseUrl = await startTestServer(15, { lobbyGraceMs: 5000, playingGraceMs: 5000 });
+
+    const host1 = await connectClient(baseUrl);
+    const created = await new Promise<{ ok: boolean; roomCode?: string; playerId?: string }>((resolve) => {
+      host1.emit('room:create', { clientId: 'host-persist-1' }, resolve);
+    });
+    expect(created.ok).toBe(true);
+    expect(created.playerId).toBe('host-persist-1');
+    const roomCode = created.roomCode!;
+
+    // Host temporarily disconnects (simulating iOS app switch to paste link)
+    host1.disconnect();
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Guest joins while host is within grace period -> succeeds
+    const guest1 = await connectClient(baseUrl);
+    const guestJoined = await new Promise<{ ok: boolean; slot?: number; playerId?: string }>((resolve) => {
+      guest1.emit('room:join', { roomCode, clientId: 'guest-persist-2' }, resolve);
+    });
+    expect(guestJoined.ok).toBe(true);
+    expect(guestJoined.slot).toBe(2);
+    expect(guestJoined.playerId).toBe('guest-persist-2');
+
+    // Host reconnects on a new socket with same clientId -> rejoins slot 1
+    const host2 = await connectClient(baseUrl);
+    const hostRejoined = await new Promise<{ ok: boolean; slot?: number }>((resolve) => {
+      host2.emit('room:rejoin', { roomCode, clientId: 'host-persist-1' }, resolve);
+    });
+    expect(hostRejoined.ok).toBe(true);
+    expect(hostRejoined.slot).toBe(1);
+
+    // Start 2P game
+    const p2Start = waitForEvent<GameSnapshot>(guest1, 'game:state', (s) => s.phase === 'playing');
+    const started = await new Promise<{ ok: boolean }>((resolve) => {
+      host2.emit('room:start', { solo: false }, resolve);
+    });
+    expect(started.ok).toBe(true);
+    const initialSnap = await p2Start;
+    const p2InitialX = initialSnap.players.find((p) => p.id === 'guest-persist-2')!.x;
+
+    // Guest disconnects mid-game -> host observes P2 connected=false (still present in snapshot)
+    const hostSeesP2Disconnected = waitForEvent<GameSnapshot>(
+      host2,
+      'game:state',
+      (s) => s.players.some((p) => p.id === 'guest-persist-2' && !p.connected),
+    );
+    guest1.disconnect();
+    const discSnap = await hostSeesP2Disconnected;
+    expect(discSnap.players).toHaveLength(2);
+
+    // Guest reconnects on a brand new socket with same clientId -> resumes control!
+    const guest2 = await connectClient(baseUrl);
+    const guestRejoined = await new Promise<{
+      ok: boolean;
+      slot?: number;
+      snapshot?: GameSnapshot | null;
+    }>((resolve) => {
+      guest2.emit('room:rejoin', { roomCode, clientId: 'guest-persist-2' }, resolve);
+    });
+    expect(guestRejoined.ok).toBe(true);
+    expect(guestRejoined.slot).toBe(2);
+    expect(guestRejoined.snapshot?.phase).toBe('playing');
+
+    const hostSeesP2Moving = waitForEvent<GameSnapshot>(
+      host2,
+      'game:state',
+      (s) => {
+        const p2 = s.players.find((p) => p.id === 'guest-persist-2');
+        return Boolean(p2 && p2.connected && p2.x < p2InitialX - 0.15);
+      },
+    );
+    guest2.emit('player:input', { moveX: -1, moveY: 0, actionHeld: false });
+    const movedSnap = await hostSeesP2Moving;
+    const restoredP2 = movedSnap.players.find((p) => p.id === 'guest-persist-2')!;
+    expect(restoredP2.connected).toBe(true);
+    expect(restoredP2.x).toBeLessThan(p2InitialX - 0.15);
+  });
+
+  it('cleans up room after grace period expires and returns ROOM_NOT_FOUND', async () => {
+    const baseUrl = await startTestServer(10, { lobbyGraceMs: 140, playingGraceMs: 140 });
+
+    const host = await connectClient(baseUrl);
+    const created = await new Promise<{ ok: boolean; roomCode?: string }>((resolve) => {
+      host.emit('room:create', { clientId: 'host-expire' }, resolve);
+    });
+    expect(created.ok).toBe(true);
+
+    host.disconnect();
+    await new Promise((r) => setTimeout(r, 260));
+
+    const lateGuest = await connectClient(baseUrl);
+    const res = await new Promise<{ ok: boolean; errorCode?: string }>((resolve) => {
+      lateGuest.emit('room:join', { roomCode: created.roomCode!, clientId: 'guest-late' }, resolve);
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errorCode).toBe('ROOM_NOT_FOUND');
   });
 });

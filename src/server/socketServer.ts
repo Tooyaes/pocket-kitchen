@@ -11,6 +11,8 @@ export interface ServerOptions {
   clientDistDir?: string;
   tickRateHz?: number;
   matchDurationSec?: number;
+  lobbyGraceMs?: number;
+  playingGraceMs?: number;
   rng?: () => number;
 }
 
@@ -20,6 +22,12 @@ export interface PocketKitchenServer {
   io: SocketIOServer<ClientToServerEvents, ServerToClientEvents>;
   roomManager: RoomManager;
   close: () => Promise<void>;
+}
+
+function safeAck<T>(ack: unknown, payload: T): void {
+  if (typeof ack === 'function') {
+    (ack as (res: T) => void)(payload);
+  }
 }
 
 function resolveDefaultClientDir(): string {
@@ -50,6 +58,8 @@ export function createPocketKitchenServer(options: ServerOptions = {}): PocketKi
   const roomManager = new RoomManager({
     tickRateHz: options.tickRateHz ?? 20,
     matchDurationSec: options.matchDurationSec,
+    lobbyGraceMs: options.lobbyGraceMs,
+    playingGraceMs: options.playingGraceMs,
     rng: options.rng,
     onRoomUpdated: (summary) => {
       io.to(summary.roomCode).emit('room:updated', summary);
@@ -96,91 +106,152 @@ export function createPocketKitchenServer(options: ServerOptions = {}): PocketKi
         if (prevRoom) {
           void socket.leave(prevRoom);
         }
-        const created = roomManager.createRoom(socket.id, payload?.name);
-        void socket.join(created.roomCode);
-        ack({
+        const created = roomManager.createRoom(socket.id, payload?.name, {
+          clientId: payload?.clientId,
+          onBeforeBroadcast: (roomCode) => {
+            void socket.join(roomCode);
+          },
+        });
+        safeAck(ack, {
           ok: true,
           roomCode: created.roomCode,
-          playerId: socket.id,
+          playerId: created.playerId,
           slot: created.slot,
           summary: created.summary,
+          snapshot: null,
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'ルームの作成に失敗しました';
-        ack({ ok: false, error: message });
+        safeAck(ack, { ok: false, error: message, errorCode: 'UNKNOWN' as const });
       }
     });
 
+    const handleJoinOrRejoin = (
+      payload: { roomCode: string; name?: string; clientId?: string } | undefined,
+      ack: unknown,
+    ) => {
+      try {
+        const prevRoom = roomManager.getRoomCodeForSocket(socket.id);
+        const joined = roomManager.joinRoom(payload?.roomCode ?? '', socket.id, payload?.name, {
+          clientId: payload?.clientId,
+          onBeforeBroadcast: (roomCode) => {
+            if (prevRoom && prevRoom !== roomCode) {
+              void socket.leave(prevRoom);
+            }
+            void socket.join(roomCode);
+          },
+        });
+        if (!joined.ok) {
+          safeAck(ack, { ok: false, error: joined.error, errorCode: joined.errorCode });
+          return;
+        }
+        safeAck(ack, {
+          ok: true,
+          roomCode: joined.roomCode,
+          playerId: joined.playerId,
+          slot: joined.slot,
+          summary: joined.summary,
+          snapshot: joined.snapshot,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'ルームへの参加に失敗しました';
+        safeAck(ack, { ok: false, error: message, errorCode: 'UNKNOWN' as const });
+      }
+    };
+
     socket.on('room:join', (payload, ack) => {
-      const prevRoom = roomManager.getRoomCodeForSocket(socket.id);
-      const joined = roomManager.joinRoom(payload?.roomCode ?? '', socket.id, payload?.name);
-      if (!joined.ok) {
-        ack({ ok: false, error: joined.error });
-        return;
-      }
-      if (prevRoom && prevRoom !== joined.roomCode) {
-        void socket.leave(prevRoom);
-      }
-      void socket.join(joined.roomCode);
-      ack({
-        ok: true,
-        roomCode: joined.roomCode,
-        playerId: socket.id,
-        slot: joined.slot,
-        summary: joined.summary,
-      });
+      handleJoinOrRejoin(payload, ack);
+    });
+
+    socket.on('room:rejoin', (payload, ack) => {
+      handleJoinOrRejoin(payload, ack);
     });
 
     socket.on('room:start', (payload, ack) => {
-      const started = roomManager.startGame(socket.id, { solo: Boolean(payload?.solo) });
-      if (!started.ok) {
-        ack({ ok: false, error: started.error });
-        return;
+      try {
+        const started = roomManager.startGame(socket.id, { solo: Boolean(payload?.solo) });
+        if (!started.ok) {
+          safeAck(ack, { ok: false, error: started.error, errorCode: started.errorCode });
+          return;
+        }
+        safeAck(ack, { ok: true });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'ゲームの開始に失敗しました';
+        safeAck(ack, { ok: false, error: message, errorCode: 'UNKNOWN' as const });
       }
-      ack({ ok: true });
     });
 
     socket.on('room:rematch', (ack) => {
-      const res = roomManager.rematch(socket.id);
-      if (!res.ok) {
-        ack({ ok: false, error: res.error });
-        return;
+      try {
+        const res = roomManager.rematch(socket.id);
+        if (!res.ok) {
+          safeAck(ack, { ok: false, error: res.error, errorCode: res.errorCode });
+          return;
+        }
+        safeAck(ack, { ok: true });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '再戦の開始に失敗しました';
+        safeAck(ack, { ok: false, error: message, errorCode: 'UNKNOWN' as const });
       }
-      ack({ ok: true });
     });
 
     socket.on('room:return_lobby', (ack) => {
-      const res = roomManager.returnToLobby(socket.id);
-      if (!res.ok) {
-        ack({ ok: false, error: res.error });
-        return;
+      try {
+        const res = roomManager.returnToLobby(socket.id);
+        if (!res.ok) {
+          safeAck(ack, { ok: false, error: res.error, errorCode: res.errorCode });
+          return;
+        }
+        safeAck(ack, { ok: true });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'ロビーへの復帰に失敗しました';
+        safeAck(ack, { ok: false, error: message, errorCode: 'UNKNOWN' as const });
       }
-      ack({ ok: true });
     });
 
     socket.on('room:leave', () => {
-      const prevRoom = roomManager.getRoomCodeForSocket(socket.id);
-      if (prevRoom) {
-        void socket.leave(prevRoom);
+      try {
+        const prevRoom = roomManager.getRoomCodeForSocket(socket.id);
+        if (prevRoom) {
+          void socket.leave(prevRoom);
+        }
+        roomManager.leaveRoom(socket.id);
+      } catch {
+        // Ignore cleanup errors on leave
       }
-      roomManager.leaveRoom(socket.id);
     });
 
     socket.on('player:input', (input) => {
-      if (!input || typeof input !== 'object') return;
-      roomManager.handleInput(socket.id, input);
+      try {
+        if (!input || typeof input !== 'object') return;
+        roomManager.handleInput(socket.id, input);
+      } catch {
+        // Ignore malformed input packets
+      }
     });
 
     socket.on('player:interact', () => {
-      roomManager.handleInteract(socket.id);
+      try {
+        roomManager.handleInteract(socket.id);
+      } catch {
+        // Ignore transient interact errors
+      }
     });
 
     socket.on('player:action_tap', () => {
-      roomManager.handleActionTap(socket.id);
+      try {
+        roomManager.handleActionTap(socket.id);
+      } catch {
+        // Ignore transient action errors
+      }
     });
 
     socket.on('disconnect', () => {
-      roomManager.leaveRoom(socket.id);
+      try {
+        roomManager.handleDisconnect(socket.id);
+      } catch {
+        // Ignore cleanup errors on disconnect
+      }
     });
   });
 

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createIngredientItem } from '../src/engine/kitchenLogic.js';
 import { RoomManager } from '../src/engine/roomManager.js';
 
 describe('RoomManager lifecycle', () => {
@@ -68,6 +69,127 @@ describe('RoomManager lifecycle', () => {
     expect(back.ok).toBe(true);
     if (back.ok) {
       expect(back.summary.phase).toBe('lobby');
+    }
+  });
+
+  it('keeps lobby room alive during host grace period so guest can join and host can reconnect with same clientId', () => {
+    vi.useFakeTimers();
+    try {
+      manager = new RoomManager({
+        rng: () => 0.4829,
+        lobbyGraceMs: 60_000,
+        playingGraceMs: 45_000,
+      });
+
+      const created = manager.createRoom('host_sock_1', undefined, { clientId: 'host-uuid' });
+      expect(created.roomCode).toBe('4829');
+      expect(created.playerId).toBe('host-uuid');
+
+      // Host switches apps to LINE -> WebSocket drops temporarily
+      manager.handleDisconnect('host_sock_1');
+      expect(manager.getActiveRoomCount()).toBe(1);
+      const duringGrace = manager.getRoomSummary('4829')!;
+      expect(duringGrace.members).toHaveLength(1);
+      expect(duringGrace.members[0].connected).toBe(false);
+
+      // Guest opens ?room=4829 while host is temporarily disconnected -> succeeds!
+      const guestJoined = manager.joinRoom('4829', 'guest_sock_1', undefined, {
+        clientId: 'guest-uuid',
+      });
+      expect(guestJoined.ok).toBe(true);
+      if (guestJoined.ok) {
+        expect(guestJoined.slot).toBe(2);
+      }
+
+      // Host returns to Safari on a new socket with same clientId -> seamlessly restored!
+      const hostRejoined = manager.rejoinRoom('4829', 'host_sock_2', undefined, {
+        clientId: 'host-uuid',
+      });
+      expect(hostRejoined.ok).toBe(true);
+      if (hostRejoined.ok) {
+        expect(hostRejoined.slot).toBe(1);
+        expect(hostRejoined.summary.members).toHaveLength(2);
+        expect(hostRejoined.summary.members.every((m) => m.connected)).toBe(true);
+        expect(hostRejoined.summary.members[0].isHost).toBe(true);
+      }
+
+      // Both connected -> 2P game starts cleanly
+      const started = manager.startGame('host_sock_2', { solo: false });
+      expect(started.ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves player position, held item, and control across mid-game disconnect and clientId rejoin, and cleans up after grace expiry', () => {
+    vi.useFakeTimers();
+    try {
+      manager = new RoomManager({
+        tickRateHz: 20,
+        lobbyGraceMs: 5_000,
+        playingGraceMs: 10_000,
+        rng: () => 0.5678,
+      });
+
+      const created = manager.createRoom('host_s1', undefined, { clientId: 'host-cid' });
+      manager.joinRoom(created.roomCode, 'guest_s1', undefined, { clientId: 'guest-cid' });
+      const started = manager.startGame('host_s1', { solo: false });
+      expect(started.ok).toBe(true);
+
+      // Move P2 and give P2 a held item to verify state continuity
+      const engine = manager.getEngine(created.roomCode)!;
+      const p2 = engine.getPlayer('guest-cid')!;
+      p2.x = 6.25;
+      p2.y = 5.25;
+      p2.heldItem = createIngredientItem('bun');
+
+      // Guest disconnects mid-game
+      manager.handleDisconnect('guest_s1');
+      expect(engine.getPlayer('guest-cid')?.connected).toBe(false);
+      expect(engine.getPlayer('guest-cid')?.x).toBe(6.25);
+      expect(engine.getPlayer('guest-cid')?.heldItem?.kind).toBe('ingredient');
+
+      // Guest reconnects on a new socket with same clientId before grace period expires
+      vi.advanceTimersByTime(4_000);
+      const rejoined = manager.rejoinRoom(created.roomCode, 'guest_s2', undefined, {
+        clientId: 'guest-cid',
+      });
+      expect(rejoined.ok).toBe(true);
+      if (rejoined.ok) {
+        expect(rejoined.slot).toBe(2);
+        expect(rejoined.snapshot).not.toBeNull();
+        const restoredP2 = rejoined.snapshot!.players.find((p) => p.id === 'guest-cid')!;
+        expect(restoredP2.connected).toBe(true);
+        expect(restoredP2.x).toBe(6.25);
+        expect(restoredP2.y).toBe(5.25);
+        expect(restoredP2.heldItem?.kind).toBe('ingredient');
+      }
+
+      // Stale disconnect event from old socket after reconnect must NOT drop active player
+      manager.handleDisconnect('guest_s1');
+      expect(engine.getPlayer('guest-cid')?.connected).toBe(true);
+
+      // Guest input on new socket moves P2 again
+      manager.handleInput('guest_s2', { moveX: 1, moveY: 0, actionHeld: false });
+      engine.step(0.1);
+      expect(engine.getPlayer('guest-cid')!.x).toBeGreaterThan(6.25);
+
+      // If both players disconnect and exceed grace period, room is cleanly deleted
+      manager.handleDisconnect('host_s1');
+      manager.handleDisconnect('guest_s2');
+      expect(manager.getActiveRoomCount()).toBe(1);
+      vi.advanceTimersByTime(10_000);
+      expect(manager.getActiveRoomCount()).toBe(0);
+
+      const joinAfterCleanup = manager.joinRoom(created.roomCode, 'late_s1', undefined, {
+        clientId: 'late-cid',
+      });
+      expect(joinAfterCleanup.ok).toBe(false);
+      if (!joinAfterCleanup.ok) {
+        expect(joinAfterCleanup.errorCode).toBe('ROOM_NOT_FOUND');
+      }
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
