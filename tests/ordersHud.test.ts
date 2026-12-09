@@ -164,4 +164,32 @@ describe('OrdersHudController (diffing order HUD)', () => {
     expect(dom.container.children[1]).not.toBe(card1);
     expect(dom.getCreatedElements()).toBeGreaterThan(0);
   });
+
+  it('renders Stage 2 sushi and Stage 3 pizza orders (with oven badge) and preserves zero DOM recreations on steady ticks', () => {
+    const dom = createFakeDom();
+    const hud = new OrdersHudController(dom.container, dom.doc);
+
+    hud.update([
+      { id: 'order_s1', recipeId: 'kaisen_roll', timeLimit: 85, timeRemaining: 85 },
+      { id: 'order_p1', recipeId: 'pepperoni_pizza', timeLimit: 85, timeRemaining: 85 },
+    ]);
+
+    expect(dom.container.children).toHaveLength(2);
+    const pizzaCard = dom.container.children[1] as FakeElement;
+    const pizzaIngList = pizzaCard.children[1] as FakeElement;
+    // 4 ingredients + 1 oven badge
+    expect(pizzaIngList.children).toHaveLength(5);
+    const lastBadge = pizzaIngList.children[4] as FakeElement;
+    expect(lastBadge.className).toContain('oven-badge');
+
+    dom.resetCounters();
+    for (let t = 1; t <= 15; t++) {
+      hud.update([
+        { id: 'order_s1', recipeId: 'kaisen_roll', timeLimit: 85, timeRemaining: 85 - t },
+        { id: 'order_p1', recipeId: 'pepperoni_pizza', timeLimit: 85, timeRemaining: 85 - t },
+      ]);
+    }
+    expect(dom.getCreatedElements()).toBe(0);
+    expect(dom.getCreatedTextNodes()).toBe(0);
+  });
 });

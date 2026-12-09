@@ -1,4 +1,5 @@
 import type { RoomErrorCode } from '../shared/protocol.js';
+import { isValidStageId } from '../shared/stages.js';
 import type {
   GamePhase,
   GameSnapshot,
@@ -354,6 +355,47 @@ export class RoomManager {
     options?: RoomJoinOptions,
   ): RoomJoinResult {
     return this.joinRoom(rawRoomCode, socketId, name, options);
+  }
+
+  selectStage(
+    socketId: string,
+    stageId: string,
+  ): { ok: true; summary: RoomSummary } | { ok: false; error: string; errorCode: RoomErrorCode } {
+    const playerId = this.socketToPlayer.get(socketId);
+    const roomCode = playerId ? this.playerToRoom.get(playerId) : undefined;
+    if (!playerId || !roomCode) {
+      return { ok: false, error: 'ルームに参加していません', errorCode: 'NOT_IN_ROOM' };
+    }
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { ok: false, error: 'ルームが見つかりません', errorCode: 'ROOM_NOT_FOUND' };
+    }
+    if (room.phase !== 'lobby') {
+      return {
+        ok: false,
+        error: 'ゲーム中はステージを変更できません',
+        errorCode: 'GAME_IN_PROGRESS',
+      };
+    }
+    if (room.hostId !== playerId) {
+      return {
+        ok: false,
+        error: 'ホストのみステージを変更できます',
+        errorCode: 'NOT_HOST',
+      };
+    }
+    if (!isValidStageId(stageId)) {
+      return {
+        ok: false,
+        error: '存在しないステージです',
+        errorCode: 'INVALID_STAGE',
+      };
+    }
+
+    room.stageId = stageId;
+    const summary = this.getRoomSummary(roomCode)!;
+    this.onRoomUpdated?.(summary);
+    return { ok: true, summary };
   }
 
   startGame(

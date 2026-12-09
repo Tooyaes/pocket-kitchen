@@ -192,4 +192,86 @@ describe('RoomManager lifecycle', () => {
       vi.useRealTimers();
     }
   });
+
+  it('allows only host to select valid stages in lobby, starts and rematches on selected stage, and allows re-selection after returning to lobby', () => {
+    const updates: string[] = [];
+    manager = new RoomManager({
+      tickRateHz: 20,
+      matchDurationSec: 30,
+      rng: () => 0.3456,
+      onRoomUpdated: (summary) => {
+        updates.push(`${summary.phase}:${summary.stageId}`);
+      },
+    });
+
+    const created = manager.createRoom('host_sock');
+    expect(created.summary.stageId).toBe('stage_1');
+
+    const joined = manager.joinRoom(created.roomCode, 'guest_sock');
+    expect(joined.ok).toBe(true);
+
+    // Non-host cannot change stage
+    const guestSelect = manager.selectStage('guest_sock', 'stage_2');
+    expect(guestSelect.ok).toBe(false);
+    if (!guestSelect.ok) {
+      expect(guestSelect.errorCode).toBe('NOT_HOST');
+    }
+
+    // Invalid stage ID rejected
+    const badStage = manager.selectStage('host_sock', 'stage_99');
+    expect(badStage.ok).toBe(false);
+    if (!badStage.ok) {
+      expect(badStage.errorCode).toBe('INVALID_STAGE');
+    }
+
+    // Host selects Stage 2 -> summary updates
+    const okStage2 = manager.selectStage('host_sock', 'stage_2');
+    expect(okStage2.ok).toBe(true);
+    if (okStage2.ok) {
+      expect(okStage2.summary.stageId).toBe('stage_2');
+    }
+    expect(updates).toContain('lobby:stage_2');
+
+    // Start 2P game -> engine initialized on Stage 2 with sushi orders only
+    const started = manager.startGame('host_sock', { solo: false });
+    expect(started.ok).toBe(true);
+    if (started.ok) {
+      expect(started.snapshot.stageId).toBe('stage_2');
+      expect(
+        started.snapshot.orders.every((o) =>
+          ['kappa_maki', 'tekka_maki', 'kaisen_roll'].includes(o.recipeId),
+        ),
+      ).toBe(true);
+    }
+
+    // Stage change blocked during active match
+    const midGameSelect = manager.selectStage('host_sock', 'stage_3');
+    expect(midGameSelect.ok).toBe(false);
+    if (!midGameSelect.ok) {
+      expect(midGameSelect.errorCode).toBe('GAME_IN_PROGRESS');
+    }
+
+    // Rematch preserves Stage 2
+    const rematch = manager.rematch('guest_sock');
+    expect(rematch.ok).toBe(true);
+    if (rematch.ok) {
+      expect(rematch.snapshot.stageId).toBe('stage_2');
+    }
+
+    // Return to lobby and switch to Stage 3
+    const back = manager.returnToLobby('host_sock');
+    expect(back.ok).toBe(true);
+    const okStage3 = manager.selectStage('host_sock', 'stage_3');
+    expect(okStage3.ok).toBe(true);
+    const started3 = manager.startGame('host_sock', { solo: false });
+    expect(started3.ok).toBe(true);
+    if (started3.ok) {
+      expect(started3.snapshot.stageId).toBe('stage_3');
+      expect(
+        started3.snapshot.orders.every((o) =>
+          ['margherita_pizza', 'pepperoni_pizza', 'veggie_pizza'].includes(o.recipeId),
+        ),
+      ).toBe(true);
+    }
+  });
 });

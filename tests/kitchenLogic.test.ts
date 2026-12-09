@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceChopping,
+  advanceOvenCooking,
+  advanceRiceCooker,
   advanceStoveCooking,
   advanceWashing,
   applyInteract,
   COOKING_CONFIG,
   createIngredientItem,
+  createPizzaItem,
   createPlateItem,
 } from '../src/engine/kitchenLogic.js';
 import type { Order, StationState } from '../src/shared/types.js';
@@ -200,5 +203,201 @@ describe('kitchenLogic pure cooking state machine', () => {
     expect(cleanTaken.changed).toBe(true);
     expect(cleanTaken.heldItem?.kind === 'plate' && cleanTaken.heldItem.clean).toBe(true);
     expect(sink.cleanCount).toBe(0);
+  });
+
+  it('cooks raw rice in rice_cooker -> cooked -> burnWarning -> burnt, blocks burnt plating, and allows trash disposal', () => {
+    const SUSHI_RECIPES = ['kappa_maki', 'tekka_maki', 'kaisen_roll'] as const;
+    const cooker = makeStation('rice_cooker', { burnWarning: false });
+
+    // Non-rice ingredient rejected
+    const rejectCucumber = applyInteract(createIngredientItem('cucumber'), cooker, {
+      orders: [],
+      allowedRecipeIds: SUSHI_RECIPES,
+    });
+    expect(rejectCucumber.changed).toBe(false);
+    expect(cooker.item).toBeNull();
+
+    // Put raw rice into rice_cooker
+    const placed = applyInteract(createIngredientItem('rice'), cooker, {
+      orders: [],
+      allowedRecipeIds: SUSHI_RECIPES,
+    });
+    expect(placed.changed).toBe(true);
+    expect(placed.heldItem).toBeNull();
+
+    // Mid-cooking
+    const mid = advanceRiceCooker(cooker, COOKING_CONFIG.RICE_COOK_DURATION_SEC * 0.5);
+    expect(mid.justCooked).toBe(false);
+    expect(cooker.item?.kind === 'ingredient' && cooker.item.state).toBe('raw');
+
+    // Finish cooking
+    const cooked = advanceRiceCooker(cooker, COOKING_CONFIG.RICE_COOK_DURATION_SEC * 0.6);
+    expect(cooked.justCooked).toBe(true);
+    expect(cooker.item?.kind === 'ingredient' && cooker.item.state).toBe('cooked');
+    expect(cooker.burnWarning).toBe(false);
+
+    // Enter burn warning
+    const warn = advanceRiceCooker(
+      cooker,
+      COOKING_CONFIG.BURN_DURATION_SEC * (COOKING_CONFIG.BURN_WARNING_RATIO + 0.05),
+    );
+    expect(warn.justEnteredWarning).toBe(true);
+    expect(cooker.burnWarning).toBe(true);
+
+    // Burn completely
+    const burnt = advanceRiceCooker(cooker, COOKING_CONFIG.BURN_DURATION_SEC);
+    expect(burnt.justBurnt).toBe(true);
+    expect(cooker.item?.kind === 'ingredient' && cooker.item.state).toBe('burnt');
+    expect(cooker.burnWarning).toBe(false);
+
+    // Cannot scoop burnt rice onto a clean plate
+    const blocked = applyInteract(createPlateItem(true), cooker, {
+      orders: [],
+      allowedRecipeIds: SUSHI_RECIPES,
+    });
+    expect(blocked.changed).toBe(false);
+    expect(blocked.feedback?.message).toContain('焦げたご飯');
+
+    // Pick up burnt rice and throw into trash
+    const grabbed = applyInteract(null, cooker, { orders: [], allowedRecipeIds: SUSHI_RECIPES });
+    expect(grabbed.changed).toBe(true);
+    const trash = makeStation('trash');
+    const trashed = applyInteract(grabbed.heldItem, trash, {
+      orders: [],
+      allowedRecipeIds: SUSHI_RECIPES,
+    });
+    expect(trashed.changed).toBe(true);
+    expect(trashed.heldItem).toBeNull();
+    expect(trashed.feedback?.message).toContain('焦げたご飯');
+  });
+
+  it('assembles raw pizza on counter or plate, bakes in oven -> burnWarning -> burnt, and enforces baked serving', () => {
+    const PIZZA_RECIPES = ['margherita_pizza', 'pepperoni_pizza', 'veggie_pizza'] as const;
+    const counter = makeStation('counter');
+    const oven = makeStation('oven', { burnWarning: false });
+    const serve = makeStation('serve');
+    const orders: Order[] = [
+      { id: 'op1', recipeId: 'margherita_pizza', timeLimit: 75, timeRemaining: 60 },
+    ];
+
+    // 1. Assemble raw margherita on counter without a plate: dough + chopped tomato + chopped cheese
+    applyInteract(createIngredientItem('dough'), counter, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    const choppedTomato = { ...createIngredientItem('tomato'), state: 'chopped' as const };
+    const choppedCheese = { ...createIngredientItem('cheese'), state: 'chopped' as const };
+
+    expect(
+      applyInteract(choppedTomato, counter, { orders, allowedRecipeIds: PIZZA_RECIPES }).changed,
+    ).toBe(true);
+    expect(counter.item?.kind).toBe('pizza');
+
+    // Incomplete raw pizza (only tomato, no cheese) cannot enter oven yet
+    const incompletePizza = applyInteract(null, counter, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    }).heldItem;
+    const rejectedIncomplete = applyInteract(incompletePizza, oven, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    expect(rejectedIncomplete.changed).toBe(false);
+    expect(oven.item).toBeNull();
+
+    // Put back on counter and add chopped cheese
+    applyInteract(incompletePizza, counter, { orders, allowedRecipeIds: PIZZA_RECIPES });
+    expect(
+      applyInteract(choppedCheese, counter, { orders, allowedRecipeIds: PIZZA_RECIPES }).changed,
+    ).toBe(true);
+    const rawPizza = applyInteract(null, counter, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    }).heldItem;
+
+    // 2. Bake raw pizza in oven
+    const intoOven = applyInteract(rawPizza, oven, { orders, allowedRecipeIds: PIZZA_RECIPES });
+    expect(intoOven.changed).toBe(true);
+    expect(intoOven.heldItem).toBeNull();
+
+    const midBake = advanceOvenCooking(oven, COOKING_CONFIG.OVEN_COOK_DURATION_SEC * 0.5);
+    expect(midBake.justCooked).toBe(false);
+
+    const baked = advanceOvenCooking(oven, COOKING_CONFIG.OVEN_COOK_DURATION_SEC * 0.6);
+    expect(baked.justCooked).toBe(true);
+    expect(oven.item?.kind === 'pizza' && oven.item.state).toBe('cooked');
+
+    // Scoop baked pizza directly onto clean plate and serve
+    const platedRes = applyInteract(createPlateItem(true), oven, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    expect(platedRes.changed).toBe(true);
+    expect(oven.item).toBeNull();
+    expect(platedRes.heldItem?.kind === 'plate' && platedRes.heldItem.baked).toBe(true);
+
+    const served = applyInteract(platedRes.heldItem, serve, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    expect(served.changed).toBe(true);
+    expect(served.served?.recipe.id).toBe('margherita_pizza');
+
+    // 3. Also supports assembling on a clean plate -> oven accepts raw pizza & keeps empty plate in hand
+    const rawPlate = createPlateItem(true);
+    rawPlate.ingredients.push(
+      { ingredient: 'dough', state: 'raw' },
+      { ingredient: 'tomato', state: 'chopped' },
+      { ingredient: 'cheese', state: 'chopped' },
+    );
+    // Unbaked plate cannot be served directly
+    const unbakedServe = applyInteract(rawPlate, serve, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    expect(unbakedServe.changed).toBe(false);
+    expect(unbakedServe.feedback?.message).toContain('オーブンで焼いて');
+
+    const plateIntoOven = applyInteract(rawPlate, oven, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    expect(plateIntoOven.changed).toBe(true);
+    expect(plateIntoOven.heldItem?.kind).toBe('plate');
+    expect(
+      plateIntoOven.heldItem?.kind === 'plate' && plateIntoOven.heldItem.ingredients.length,
+    ).toBe(0);
+    expect(oven.item?.kind).toBe('pizza');
+
+    // 4. Oven burn warning & burnt pizza flow
+    advanceOvenCooking(oven, COOKING_CONFIG.OVEN_COOK_DURATION_SEC + 0.1);
+    const warn = advanceOvenCooking(
+      oven,
+      COOKING_CONFIG.BURN_DURATION_SEC * (COOKING_CONFIG.BURN_WARNING_RATIO + 0.05),
+    );
+    expect(warn.justEnteredWarning).toBe(true);
+    expect(oven.burnWarning).toBe(true);
+
+    const burnt = advanceOvenCooking(oven, COOKING_CONFIG.BURN_DURATION_SEC);
+    expect(burnt.justBurnt).toBe(true);
+    expect(oven.item?.kind === 'pizza' && oven.item.state).toBe('burnt');
+
+    // Burnt pizza cannot be plated, must be trashed
+    const blockedBurnt = applyInteract(createPlateItem(true), oven, {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    expect(blockedBurnt.changed).toBe(false);
+    const takenBurnt = applyInteract(null, oven, { orders, allowedRecipeIds: PIZZA_RECIPES });
+    const trashed = applyInteract(takenBurnt.heldItem, makeStation('trash'), {
+      orders,
+      allowedRecipeIds: PIZZA_RECIPES,
+    });
+    expect(trashed.changed).toBe(true);
+    expect(trashed.heldItem).toBeNull();
+    expect(trashed.feedback?.message).toContain('焦げたピザ');
+
+    // Sanity check createPizzaItem helper
+    expect(createPizzaItem(['tomato', 'cheese']).state).toBe('raw');
   });
 });

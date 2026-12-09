@@ -154,6 +154,12 @@ export class OrdersHudController<
       badge.append(dot as unknown as TNode, this.doc.createTextNode(req.label));
       ingList.append(badge as unknown as TNode);
     }
+    if (recipe.requiresOven) {
+      const ovenBadge = this.doc.createElement('span');
+      ovenBadge.className = 'ing-badge oven-badge';
+      ovenBadge.append(this.doc.createTextNode('🔥焼'));
+      ingList.append(ovenBadge as unknown as TNode);
+    }
 
     const track = this.doc.createElement('div');
     track.className = 'order-bar-track';

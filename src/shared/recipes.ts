@@ -14,6 +14,7 @@ export const INGREDIENT_META: Record<
     shortJa: string;
     canChop: boolean;
     canCook: boolean;
+    cookStation: 'stove' | 'rice_cooker' | null;
     readyState: IngredientState;
   }
 > = {
@@ -22,6 +23,7 @@ export const INGREDIENT_META: Record<
     shortJa: 'バンズ',
     canChop: false,
     canCook: false,
+    cookStation: null,
     readyState: 'raw',
   },
   meat: {
@@ -29,6 +31,7 @@ export const INGREDIENT_META: Record<
     shortJa: 'パティ',
     canChop: false,
     canCook: true,
+    cookStation: 'stove',
     readyState: 'cooked',
   },
   cheese: {
@@ -36,6 +39,7 @@ export const INGREDIENT_META: Record<
     shortJa: 'チーズ',
     canChop: true,
     canCook: false,
+    cookStation: null,
     readyState: 'chopped',
   },
   lettuce: {
@@ -43,6 +47,7 @@ export const INGREDIENT_META: Record<
     shortJa: 'レタス',
     canChop: true,
     canCook: false,
+    cookStation: null,
     readyState: 'chopped',
   },
   tomato: {
@@ -50,11 +55,69 @@ export const INGREDIENT_META: Record<
     shortJa: 'トマト',
     canChop: true,
     canCook: false,
+    cookStation: null,
+    readyState: 'chopped',
+  },
+  rice: {
+    nameJa: '生米',
+    shortJa: 'ご飯',
+    canChop: false,
+    canCook: true,
+    cookStation: 'rice_cooker',
+    readyState: 'cooked',
+  },
+  nori: {
+    nameJa: '海苔',
+    shortJa: '海苔',
+    canChop: false,
+    canCook: false,
+    cookStation: null,
+    readyState: 'raw',
+  },
+  cucumber: {
+    nameJa: 'キュウリ',
+    shortJa: 'キュウリ',
+    canChop: true,
+    canCook: false,
+    cookStation: null,
+    readyState: 'chopped',
+  },
+  tuna: {
+    nameJa: 'マグロ',
+    shortJa: 'マグロ',
+    canChop: true,
+    canCook: false,
+    cookStation: null,
+    readyState: 'chopped',
+  },
+  dough: {
+    nameJa: 'ピザ生地',
+    shortJa: '生地',
+    canChop: false,
+    canCook: false,
+    cookStation: null,
+    readyState: 'raw',
+  },
+  pepperoni: {
+    nameJa: 'ペパロニ',
+    shortJa: 'ペパロニ',
+    canChop: true,
+    canCook: false,
+    cookStation: null,
+    readyState: 'chopped',
+  },
+  mushroom: {
+    nameJa: 'マッシュルーム',
+    shortJa: 'マッシュ',
+    canChop: true,
+    canCook: false,
+    cookStation: null,
     readyState: 'chopped',
   },
 };
 
 export const RECIPES: readonly RecipeDefinition[] = [
+  // Stage 1: Burger Kitchen
   {
     id: 'simple_burger',
     name: 'シンプルバーガー',
@@ -89,6 +152,88 @@ export const RECIPES: readonly RecipeDefinition[] = [
       { ingredient: 'meat', state: 'cooked', label: '焼パティ' },
       { ingredient: 'lettuce', state: 'chopped', label: '切レタス' },
       { ingredient: 'tomato', state: 'chopped', label: '切トマト' },
+    ],
+  },
+
+  // Stage 2: Sushi Kitchen
+  {
+    id: 'kappa_maki',
+    name: 'かっぱ巻き',
+    shortName: 'かっぱ巻',
+    baseScore: 110,
+    timeLimit: 65,
+    requirements: [
+      { ingredient: 'nori', state: 'raw', label: '海苔' },
+      { ingredient: 'rice', state: 'cooked', label: 'ご飯' },
+      { ingredient: 'cucumber', state: 'chopped', label: '切キュウリ' },
+    ],
+  },
+  {
+    id: 'tekka_maki',
+    name: '鉄火巻き',
+    shortName: '鉄火巻',
+    baseScore: 125,
+    timeLimit: 70,
+    requirements: [
+      { ingredient: 'nori', state: 'raw', label: '海苔' },
+      { ingredient: 'rice', state: 'cooked', label: 'ご飯' },
+      { ingredient: 'tuna', state: 'chopped', label: '切マグロ' },
+    ],
+  },
+  {
+    id: 'kaisen_roll',
+    name: '海鮮ロール',
+    shortName: '海鮮ロール',
+    baseScore: 165,
+    timeLimit: 85,
+    requirements: [
+      { ingredient: 'nori', state: 'raw', label: '海苔' },
+      { ingredient: 'rice', state: 'cooked', label: 'ご飯' },
+      { ingredient: 'cucumber', state: 'chopped', label: '切キュウリ' },
+      { ingredient: 'tuna', state: 'chopped', label: '切マグロ' },
+    ],
+  },
+
+  // Stage 3: Pizza Kitchen (Oven baked)
+  {
+    id: 'margherita_pizza',
+    name: 'マルゲリータ',
+    shortName: 'マルゲリータ',
+    baseScore: 140,
+    timeLimit: 75,
+    requiresOven: true,
+    requirements: [
+      { ingredient: 'dough', state: 'raw', label: '生地' },
+      { ingredient: 'tomato', state: 'chopped', label: '切トマト' },
+      { ingredient: 'cheese', state: 'chopped', label: '切チーズ' },
+    ],
+  },
+  {
+    id: 'pepperoni_pizza',
+    name: 'ペパロニピザ',
+    shortName: 'ペパロニ',
+    baseScore: 175,
+    timeLimit: 85,
+    requiresOven: true,
+    requirements: [
+      { ingredient: 'dough', state: 'raw', label: '生地' },
+      { ingredient: 'tomato', state: 'chopped', label: '切トマト' },
+      { ingredient: 'cheese', state: 'chopped', label: '切チーズ' },
+      { ingredient: 'pepperoni', state: 'chopped', label: '切ペパロニ' },
+    ],
+  },
+  {
+    id: 'veggie_pizza',
+    name: 'ベジデラックスピザ',
+    shortName: 'ベジDX',
+    baseScore: 175,
+    timeLimit: 85,
+    requiresOven: true,
+    requirements: [
+      { ingredient: 'dough', state: 'raw', label: '生地' },
+      { ingredient: 'tomato', state: 'chopped', label: '切トマト' },
+      { ingredient: 'cheese', state: 'chopped', label: '切チーズ' },
+      { ingredient: 'mushroom', state: 'chopped', label: '切マッシュ' },
     ],
   },
 ];
@@ -126,7 +271,11 @@ function ingredientSignature(list: ReadonlyArray<PlatedIngredient>): string {
 export function matchesRecipe(
   plated: ReadonlyArray<PlatedIngredient>,
   recipe: RecipeDefinition,
+  baked = false,
 ): boolean {
+  if (Boolean(recipe.requiresOven) !== Boolean(baked)) {
+    return false;
+  }
   if (plated.length !== recipe.requirements.length) {
     return false;
   }
@@ -138,13 +287,14 @@ export function matchesRecipe(
 export function identifyRecipe(
   plated: ReadonlyArray<PlatedIngredient>,
   allowedRecipeIds?: readonly string[],
+  baked = false,
 ): RecipeDefinition | null {
   const pool = allowedRecipeIds
     ? RECIPES.filter((r) => allowedRecipeIds.includes(r.id))
     : RECIPES;
 
   for (const recipe of pool) {
-    if (matchesRecipe(plated, recipe)) {
+    if (matchesRecipe(plated, recipe, baked)) {
       return recipe;
     }
   }
@@ -158,12 +308,13 @@ export function identifyRecipe(
 export function findMatchingOrder(
   plated: ReadonlyArray<PlatedIngredient>,
   orders: ReadonlyArray<Order>,
+  baked = false,
 ): { order: Order; recipe: RecipeDefinition } | null {
   let best: { order: Order; recipe: RecipeDefinition } | null = null;
   for (const order of orders) {
     const recipe = getRecipeById(order.recipeId);
     if (!recipe) continue;
-    if (!matchesRecipe(plated, recipe)) continue;
+    if (!matchesRecipe(plated, recipe, baked)) continue;
     if (!best || order.timeRemaining < best.order.timeRemaining) {
       best = { order, recipe };
     }
@@ -197,4 +348,64 @@ export function canAddIngredientToPlate(
       recipe.requirements.some((req) => req.ingredient === n.ingredient && req.state === n.state),
     ),
   );
+}
+
+/**
+ * Converts a pizza's topping list into its corresponding PlatedIngredient list (including dough).
+ */
+export function pizzaToppingsToPlated(toppings: ReadonlyArray<IngredientType>): PlatedIngredient[] {
+  return [
+    { ingredient: 'dough', state: 'raw' },
+    ...toppings.map((t) => ({ ingredient: t, state: INGREDIENT_META[t].readyState })),
+  ];
+}
+
+/**
+ * Checks whether a candidate ingredient can be added onto raw pizza dough / raw PizzaItem.
+ */
+export function canAddToppingToPizza(
+  currentToppings: ReadonlyArray<IngredientType>,
+  candidate: Pick<IngredientItem, 'ingredient' | 'state'>,
+  allowedRecipeIds?: readonly string[],
+): boolean {
+  if (candidate.ingredient === 'dough') return false;
+  if (!isIngredientReadyForPlate(candidate)) return false;
+  if (currentToppings.includes(candidate.ingredient)) return false;
+
+  const nextPlated = pizzaToppingsToPlated([...currentToppings, candidate.ingredient]);
+  const pool = (
+    allowedRecipeIds ? RECIPES.filter((r) => allowedRecipeIds.includes(r.id)) : RECIPES
+  ).filter((r) => r.requiresOven);
+
+  return pool.some((recipe) =>
+    nextPlated.every((n) =>
+      recipe.requirements.some((req) => req.ingredient === n.ingredient && req.state === n.state),
+    ),
+  );
+}
+
+/**
+ * Returns the matching oven recipe if the given toppings form a complete raw pizza ready for the oven.
+ */
+export function identifyRawPizzaRecipe(
+  toppings: ReadonlyArray<IngredientType>,
+  allowedRecipeIds?: readonly string[],
+): RecipeDefinition | null {
+  const plated = pizzaToppingsToPlated(toppings);
+  return identifyRecipe(plated, allowedRecipeIds, true);
+}
+
+/**
+ * Checks whether an unbaked plate holds a complete raw pizza (dough + valid toppings) that can go into the oven.
+ * Returns the extracted toppings list if valid, otherwise null.
+ */
+export function extractRawPizzaFromPlate(
+  plated: ReadonlyArray<PlatedIngredient>,
+  allowedRecipeIds?: readonly string[],
+): IngredientType[] | null {
+  const hasDough = plated.some((p) => p.ingredient === 'dough' && p.state === 'raw');
+  if (!hasDough) return null;
+  const recipe = identifyRecipe(plated, allowedRecipeIds, true);
+  if (!recipe || !recipe.requiresOven) return null;
+  return plated.filter((p) => p.ingredient !== 'dough').map((p) => p.ingredient);
 }

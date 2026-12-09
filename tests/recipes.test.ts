@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   canAddIngredientToPlate,
+  canAddToppingToPizza,
+  extractRawPizzaFromPlate,
   findMatchingOrder,
   getRecipeById,
+  identifyRawPizzaRecipe,
   identifyRecipe,
   matchesRecipe,
 } from '../src/shared/recipes.js';
@@ -116,5 +119,103 @@ describe('recipes module', () => {
 
     expect(matched?.order.id).toBe('o3');
     expect(matched?.recipe.id).toBe('simple_burger');
+  });
+
+  it('matches all three Stage 2 sushi recipes regardless of plating order', () => {
+    const kappa = getRecipeById('kappa_maki')!;
+    const tekka = getRecipeById('tekka_maki')!;
+    const kaisen = getRecipeById('kaisen_roll')!;
+
+    expect(
+      matchesRecipe(
+        [
+          { ingredient: 'cucumber', state: 'chopped' },
+          { ingredient: 'rice', state: 'cooked' },
+          { ingredient: 'nori', state: 'raw' },
+        ],
+        kappa,
+      ),
+    ).toBe(true);
+
+    expect(
+      matchesRecipe(
+        [
+          { ingredient: 'tuna', state: 'chopped' },
+          { ingredient: 'nori', state: 'raw' },
+          { ingredient: 'rice', state: 'cooked' },
+        ],
+        tekka,
+      ),
+    ).toBe(true);
+
+    expect(
+      matchesRecipe(
+        [
+          { ingredient: 'rice', state: 'cooked' },
+          { ingredient: 'tuna', state: 'chopped' },
+          { ingredient: 'cucumber', state: 'chopped' },
+          { ingredient: 'nori', state: 'raw' },
+        ],
+        kaisen,
+      ),
+    ).toBe(true);
+
+    // Raw rice must be rejected
+    expect(
+      matchesRecipe(
+        [
+          { ingredient: 'nori', state: 'raw' },
+          { ingredient: 'rice', state: 'raw' },
+          { ingredient: 'cucumber', state: 'chopped' },
+        ],
+        kappa,
+      ),
+    ).toBe(false);
+  });
+
+  it('matches Stage 3 pizza recipes only when baked and validates raw pizza toppings', () => {
+    const margherita = getRecipeById('margherita_pizza')!;
+    const pepperoni = getRecipeById('pepperoni_pizza')!;
+    const veggie = getRecipeById('veggie_pizza')!;
+
+    const margheritaPlated = [
+      { ingredient: 'dough' as const, state: 'raw' as const },
+      { ingredient: 'tomato' as const, state: 'chopped' as const },
+      { ingredient: 'cheese' as const, state: 'chopped' as const },
+    ];
+
+    // Unbaked pizza cannot match served recipe
+    expect(matchesRecipe(margheritaPlated, margherita, false)).toBe(false);
+    // Baked pizza matches
+    expect(matchesRecipe(margheritaPlated, margherita, true)).toBe(true);
+    expect(
+      matchesRecipe(
+        [...margheritaPlated, { ingredient: 'pepperoni', state: 'chopped' }],
+        pepperoni,
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesRecipe(
+        [...margheritaPlated, { ingredient: 'mushroom', state: 'chopped' }],
+        veggie,
+        true,
+      ),
+    ).toBe(true);
+
+    // Topping validation prevents combining pepperoni + mushroom together
+    expect(
+      canAddToppingToPizza(['tomato', 'cheese'], { ingredient: 'pepperoni', state: 'chopped' }),
+    ).toBe(true);
+    expect(
+      canAddToppingToPizza(['tomato', 'cheese', 'pepperoni'], {
+        ingredient: 'mushroom',
+        state: 'chopped',
+      }),
+    ).toBe(false);
+
+    expect(identifyRawPizzaRecipe(['tomato', 'cheese'])?.id).toBe('margherita_pizza');
+    expect(identifyRawPizzaRecipe(['tomato'])).toBeNull();
+    expect(extractRawPizzaFromPlate(margheritaPlated)).toEqual(['tomato', 'cheese']);
   });
 });

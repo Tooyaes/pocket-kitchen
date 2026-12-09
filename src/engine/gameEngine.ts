@@ -1,5 +1,10 @@
 import { getRecipeById } from '../shared/recipes.js';
-import { getStageById, isInteractableTile, isWalkableTile } from '../shared/stages.js';
+import {
+  getResolvedStageTiles,
+  getStageById,
+  isInteractableTile,
+  isWalkableTile,
+} from '../shared/stages.js';
 import type {
   FeedbackKind,
   GameFeedbackEvent,
@@ -13,9 +18,12 @@ import type {
   PlayerState,
   StageDefinition,
   StationState,
+  TileType,
 } from '../shared/types.js';
 import {
   advanceChopping,
+  advanceOvenCooking,
+  advanceRiceCooker,
   advanceStoveCooking,
   advanceWashing,
   applyInteract,
@@ -54,6 +62,7 @@ export class GameEngine {
   readonly stage: StageDefinition;
   readonly soloMode: boolean;
 
+  private tiles: TileType[][];
   private rng: () => number;
   private phase: GamePhase = 'playing';
   private tick = 0;
@@ -84,6 +93,7 @@ export class GameEngine {
     this.roomCode = options.roomCode;
     this.stage = getStageById(options.stageId ?? 'stage_1');
     this.soloMode = Boolean(options.soloMode);
+    this.tiles = getResolvedStageTiles(this.stage, this.soloMode);
     this.rng = options.rng ?? Math.random;
     this.timeLimit = options.matchDurationSec ?? this.stage.matchDurationSec;
     this.timeRemaining = this.timeLimit;
@@ -105,7 +115,7 @@ export class GameEngine {
 
     for (let y = 0; y < this.stage.height; y++) {
       for (let x = 0; x < this.stage.width; x++) {
-        const type = this.stage.tiles[y][x];
+        const type = this.tiles[y][x];
         if (!isInteractableTile(type)) continue;
 
         const station: StationState = {
@@ -122,7 +132,7 @@ export class GameEngine {
           station.dirtyCount = 0;
           station.cleanCount = 0;
           station.washProgress = 0;
-        } else if (type === 'stove') {
+        } else if (type === 'stove' || type === 'rice_cooker' || type === 'oven') {
           station.burnWarning = false;
         }
         this.stations.push(station);
@@ -132,8 +142,9 @@ export class GameEngine {
   }
 
   private spawnInitialOrders(): void {
-    // Always start with 2 orders (beginning with simple_burger for a friendly opening)
-    this.spawnOrder('simple_burger');
+    // Always start with 2 orders (beginning with the stage's signature entry recipe)
+    const firstId = this.stage.recipeIds[0];
+    this.spawnOrder(firstId);
     const secondId = this.pickRandomRecipeId();
     this.spawnOrder(secondId);
     this.timeSinceLastOrder = 0;
@@ -208,6 +219,10 @@ export class GameEngine {
     });
   }
 
+  getTileAt(x: number, y: number): TileType | undefined {
+    return this.tiles[y]?.[x];
+  }
+
   getStationAt(x: number, y: number): StationState | undefined {
     return this.stationByKey.get(this.key(x, y));
   }
@@ -248,7 +263,7 @@ export class GameEngine {
     if (tx < 0 || ty < 0 || tx >= this.stage.width || ty >= this.stage.height) {
       return true;
     }
-    return !isWalkableTile(this.stage.tiles[ty][tx]);
+    return !isWalkableTile(this.tiles[ty][tx]);
   }
 
   private collidesWithWorld(cx: number, cy: number): boolean {
@@ -446,21 +461,50 @@ export class GameEngine {
       }
     }
 
-    // 3. Advance all stoves (automatic cooking + burning)
+    // 3. Advance all automatic heat cooking stations (stove, rice_cooker, oven)
     for (const station of this.stations) {
-      if (station.type !== 'stove') continue;
-      const res = advanceStoveCooking(station, dtSec);
-      if (res.justEnteredWarning) {
-        this.pushEvent('burn_warning', '焦げそう！火から降ろして！', {
-          x: station.x + 0.5,
-          y: station.y + 0.5,
-        });
-      }
-      if (res.justBurnt) {
-        this.pushEvent('burnt', 'パティが焦げてしまった！', {
-          x: station.x + 0.5,
-          y: station.y + 0.5,
-        });
+      if (station.type === 'stove') {
+        const res = advanceStoveCooking(station, dtSec);
+        if (res.justEnteredWarning) {
+          this.pushEvent('burn_warning', '焦げそう！火から降ろして！', {
+            x: station.x + 0.5,
+            y: station.y + 0.5,
+          });
+        }
+        if (res.justBurnt) {
+          this.pushEvent('burnt', 'パティが焦げてしまった！', {
+            x: station.x + 0.5,
+            y: station.y + 0.5,
+          });
+        }
+      } else if (station.type === 'rice_cooker') {
+        const res = advanceRiceCooker(station, dtSec);
+        if (res.justEnteredWarning) {
+          this.pushEvent('burn_warning', 'ご飯が焦げそう！炊飯器から出して！', {
+            x: station.x + 0.5,
+            y: station.y + 0.5,
+          });
+        }
+        if (res.justBurnt) {
+          this.pushEvent('burnt', 'ご飯が焦げてしまった！', {
+            x: station.x + 0.5,
+            y: station.y + 0.5,
+          });
+        }
+      } else if (station.type === 'oven') {
+        const res = advanceOvenCooking(station, dtSec);
+        if (res.justEnteredWarning) {
+          this.pushEvent('burn_warning', 'ピザが焦げそう！オーブンから出して！', {
+            x: station.x + 0.5,
+            y: station.y + 0.5,
+          });
+        }
+        if (res.justBurnt) {
+          this.pushEvent('burnt', 'ピザが焦げてしまった！', {
+            x: station.x + 0.5,
+            y: station.y + 0.5,
+          });
+        }
       }
     }
 

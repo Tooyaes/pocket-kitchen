@@ -73,7 +73,7 @@ export function createPocketKitchenServer(options: ServerOptions = {}): PocketKi
     res.json({
       ok: true,
       service: 'pocket-kitchen',
-      version: '1.0.0',
+      version: '1.1.0',
       activeRooms: roomManager.getActiveRoomCount(),
     });
   });
@@ -165,6 +165,20 @@ export function createPocketKitchenServer(options: ServerOptions = {}): PocketKi
 
     socket.on('room:rejoin', (payload, ack) => {
       handleJoinOrRejoin(payload, ack);
+    });
+
+    socket.on('room:selectStage', (payload, ack) => {
+      try {
+        const res = roomManager.selectStage(socket.id, payload?.stageId ?? '');
+        if (!res.ok) {
+          safeAck(ack, { ok: false, error: res.error, errorCode: res.errorCode });
+          return;
+        }
+        safeAck(ack, { ok: true });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'ステージの変更に失敗しました';
+        safeAck(ack, { ok: false, error: message, errorCode: 'UNKNOWN' as const });
+      }
     });
 
     socket.on('room:start', (payload, ack) => {

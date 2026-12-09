@@ -145,6 +145,17 @@ export class NetworkClient {
     );
   }
 
+  selectStage(stageId: string): Promise<SimpleAck> {
+    return this.emitWithAck<SimpleAck>(
+      (ack) => this.socket.emit('room:selectStage', { stageId }, ack),
+      {
+        ok: false,
+        error: 'ステージ変更リクエストがタイムアウトしました',
+        errorCode: 'TIMEOUT',
+      },
+    );
+  }
+
   startGame(solo = false): Promise<SimpleAck> {
     return this.emitWithAck<SimpleAck>(
       (ack) => this.socket.emit('room:start', { solo }, ack),

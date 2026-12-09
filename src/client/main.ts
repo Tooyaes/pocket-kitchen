@@ -1,4 +1,6 @@
 import './styles.css';
+import { getRecipeById } from '../shared/recipes.js';
+import { getStageById, STAGE_LIST } from '../shared/stages.js';
 import type { GameSnapshot, RoomSummary } from '../shared/types.js';
 import { InputController } from './input.js';
 import {
@@ -39,6 +41,13 @@ const copyFeedback = el<HTMLElement>('copy-feedback');
 
 const slot1El = el<HTMLElement>('slot-1');
 const slot2El = el<HTMLElement>('slot-2');
+const stagePickerHint = el<HTMLElement>('stage-picker-hint');
+const stageOptionsEl = el<HTMLElement>('stage-options');
+const guideTitle = el<HTMLElement>('guide-title');
+const guideBadge = el<HTMLElement>('guide-badge');
+const guideDesc = el<HTMLElement>('guide-desc');
+const guideRecipeList = el<HTMLElement>('guide-recipe-list');
+const guideTip = el<HTMLElement>('guide-tip');
 const btnStartCoop = el<HTMLButtonElement>('btn-start-coop');
 const btnStartSolo = el<HTMLButtonElement>('btn-start-solo');
 const btnLeaveRoom = el<HTMLButtonElement>('btn-leave-room');
@@ -51,6 +60,7 @@ const hudTimer = el<HTMLElement>('hud-timer');
 const hudTimerChip = el<HTMLElement>('hud-timer-chip');
 const toastBanner = el<HTMLElement>('toast-banner');
 
+const resultStageName = el<HTMLElement>('result-stage-name');
 const resultStars = el<HTMLElement>('result-stars');
 const resultScore = el<HTMLElement>('result-score');
 const resultServed = el<HTMLElement>('result-served');
@@ -65,6 +75,8 @@ const renderer = new KitchenRenderer(canvas, canvasShell);
 const ordersHud = new OrdersHudController(ordersBar);
 
 let currentRoomCode: string | null = null;
+let selectedStageId = 'stage_1';
+let isLocalHost = false;
 let latestSnapshot: GameSnapshot | null = null;
 let lastEventId: string | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -73,6 +85,90 @@ let resizeFollowupTimer: ReturnType<typeof setTimeout> | null = null;
 let autoJoinAttempted = false;
 let isPortraitBlocked = false;
 let rejoinInFlight = false;
+
+const stageButtonById = new Map<string, HTMLButtonElement>();
+
+function initStageSelector(): void {
+  stageOptionsEl.innerHTML = '';
+  stageButtonById.clear();
+
+  for (const [index, stage] of STAGE_LIST.entries()) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stage-option';
+    btn.dataset.stageId = stage.id;
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-checked', String(stage.id === selectedStageId));
+
+    const top = document.createElement('span');
+    top.className = 'stage-option-top';
+    const icon = document.createElement('span');
+    icon.className = 'stage-option-icon';
+    icon.textContent = stage.themeIcon;
+    const badge = document.createElement('span');
+    badge.className = `stage-option-badge ${stage.soloPassages ? 'coop' : 'open'}`;
+    badge.textContent = stage.badge;
+    top.append(icon, badge);
+
+    const label = document.createElement('span');
+    label.className = 'stage-option-name';
+    label.textContent = `S${index + 1} ${stage.shortName}`;
+
+    btn.append(top, label);
+    btn.addEventListener('click', async () => {
+      if (!currentRoomCode || !isLocalHost || stage.id === selectedStageId) return;
+      showLobbyError(null);
+      const res = await network.selectStage(stage.id);
+      if (!res.ok) {
+        showLobbyError(res.error ?? 'ステージを変更できませんでした');
+      }
+    });
+
+    stageOptionsEl.append(btn);
+    stageButtonById.set(stage.id, btn);
+  }
+}
+
+function renderStageGuide(stageId: string): void {
+  const stage = getStageById(stageId);
+  guideTitle.textContent = `${stage.themeIcon} ${stage.name}`;
+  guideBadge.textContent = stage.badge;
+  guideBadge.className = `guide-badge ${stage.soloPassages ? 'coop' : 'open'}`;
+  guideDesc.textContent = stage.description;
+  guideTip.textContent = stage.guideTip;
+
+  guideRecipeList.innerHTML = '';
+  for (const recipeId of stage.recipeIds) {
+    const recipe = getRecipeById(recipeId);
+    if (!recipe) continue;
+    const pill = document.createElement('div');
+    pill.className = 'recipe-pill';
+    const strong = document.createElement('strong');
+    strong.textContent = recipe.shortName;
+    const span = document.createElement('span');
+    const ingLabels = recipe.requirements.map((r) => r.label).join(' + ');
+    span.textContent = recipe.requiresOven ? `${ingLabels} → 🔥オーブン` : ingLabels;
+    pill.append(strong, span);
+    guideRecipeList.append(pill);
+  }
+}
+
+function updateStageSelectionUI(stageId: string, host: boolean): void {
+  selectedStageId = stageId;
+  isLocalHost = host;
+  stagePickerHint.textContent = host ? 'ホスト操作：タップで切替' : 'ホストが選択中（同期表示）';
+
+  for (const [id, btn] of stageButtonById.entries()) {
+    const active = id === stageId;
+    btn.classList.toggle('selected', active);
+    btn.setAttribute('aria-checked', String(active));
+    btn.disabled = !host;
+  }
+  renderStageGuide(stageId);
+}
+
+initStageSelector();
+renderStageGuide('stage_1');
 
 const network = new NetworkClient({
   onConnect: () => {
@@ -216,12 +312,15 @@ function showLobbyView(): void {
 
 function resetToLobbyEntry(errorMessage?: string): void {
   currentRoomCode = null;
+  selectedStageId = 'stage_1';
+  isLocalHost = false;
   latestSnapshot = null;
   lastEventId = null;
   ordersHud.clear();
   hudRoom.textContent = '----';
   entryPanel.classList.remove('hidden');
   waitingPanel.classList.add('hidden');
+  renderStageGuide('stage_1');
   showLobbyView();
   window.history.replaceState({}, '', window.location.pathname);
   if (errorMessage) {
@@ -255,7 +354,9 @@ function handleRoomSummary(summary: RoomSummary): void {
   const p1 = summary.members.find((m) => m.slot === 1);
   const p2 = summary.members.find((m) => m.slot === 2);
   const myId = network.getClientId();
+  const amHost = summary.members.some((m) => m.id === myId && m.isHost);
 
+  updateStageSelectionUI(summary.stageId, amHost);
   updateSlotCard(slot1El, p1, myId, 'プレイヤー1（赤シェフ）', '待機中...');
   updateSlotCard(slot2El, p2, myId, 'プレイヤー2（青シェフ）', '2人目を待っています...');
 
@@ -313,6 +414,7 @@ function handleGameSnapshot(snapshot: GameSnapshot): void {
     }
     inputController.setEnabled(false);
     const r = snapshot.result;
+    resultStageName.textContent = getStageById(snapshot.stageId).name;
     resultStars.textContent = '★'.repeat(r.stars) + '☆'.repeat(3 - r.stars);
     resultScore.textContent = String(r.score);
     resultServed.textContent = String(r.servedCount);

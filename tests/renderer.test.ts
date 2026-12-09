@@ -218,4 +218,97 @@ describe('KitchenRenderer (iOS Safari GPU resize & disconnected player rendering
     expect(env.fillTextCalls).toContain('P2');
     expect(env.fillTextCalls).toContain('再接続中...');
   });
+
+  it('renders Stage 2 sushi stations/items and Stage 3 pizza stations/items with balanced save/restore and zero backing reallocations', () => {
+    (globalThis as Record<string, unknown>).window = { devicePixelRatio: 2 };
+    const env = createMockCanvasAndShell(640, 380);
+    const renderer = new KitchenRenderer(env.canvas, env.shell);
+
+    renderer.resize(12, 8);
+    env.resetCounts();
+
+    const stage2Snap = makeSnapshot({
+      stageId: 'stage_2',
+      stations: [
+        { x: 1, y: 0, type: 'crate_rice', item: null },
+        {
+          x: 2,
+          y: 0,
+          type: 'rice_cooker',
+          item: {
+            kind: 'ingredient',
+            ingredient: 'rice',
+            state: 'cooked',
+            chopProgress: 0,
+            cookProgress: 1,
+            burnProgress: 0.6,
+          },
+          burnWarning: true,
+        },
+        { x: 6, y: 0, type: 'crate_nori', item: null },
+        {
+          x: 5,
+          y: 2,
+          type: 'counter',
+          item: {
+            kind: 'plate',
+            clean: true,
+            ingredients: [
+              { ingredient: 'nori', state: 'raw' },
+              { ingredient: 'rice', state: 'cooked' },
+              { ingredient: 'cucumber', state: 'chopped' },
+              { ingredient: 'tuna', state: 'chopped' },
+            ],
+          },
+        },
+      ],
+    });
+
+    const stage3Snap = makeSnapshot({
+      stageId: 'stage_3',
+      stations: [
+        { x: 1, y: 0, type: 'crate_dough', item: null },
+        { x: 4, y: 0, type: 'crate_pepperoni', item: null },
+        { x: 0, y: 1, type: 'crate_mushroom', item: null },
+        {
+          x: 6,
+          y: 0,
+          type: 'oven',
+          item: {
+            kind: 'pizza',
+            toppings: ['tomato', 'cheese', 'pepperoni'],
+            state: 'raw',
+            cookProgress: 0.5,
+            burnProgress: 0,
+          },
+          burnWarning: false,
+        },
+        {
+          x: 5,
+          y: 2,
+          type: 'counter',
+          item: {
+            kind: 'plate',
+            clean: true,
+            baked: true,
+            ingredients: [
+              { ingredient: 'dough', state: 'raw' },
+              { ingredient: 'tomato', state: 'chopped' },
+              { ingredient: 'cheese', state: 'chopped' },
+              { ingredient: 'mushroom', state: 'chopped' },
+            ],
+          },
+        },
+      ],
+    });
+
+    renderer.render(stage2Snap, 'client-p1', 1000);
+    renderer.render(stage3Snap, 'client-p1', 1016);
+
+    expect(env.getCounts()).toEqual({ widthSetCount: 0, heightSetCount: 0 });
+    expect(env.getSaveDepth()).toBe(0);
+    expect(env.fillTextCalls).toContain('生米');
+    expect(env.fillTextCalls).toContain('海苔');
+    expect(env.fillTextCalls).toContain('生地');
+  });
 });

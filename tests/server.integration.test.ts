@@ -281,4 +281,71 @@ describe('Express + Socket.IO server integration', () => {
     expect(res.ok).toBe(false);
     expect(res.errorCode).toBe('ROOM_NOT_FOUND');
   });
+
+  it('synchronizes lobby stage selection from host to guest, rejects non-host selection, and preserves selected stage across start and rematch', async () => {
+    const baseUrl = await startTestServer(10);
+    const host = await connectClient(baseUrl);
+    const guest = await connectClient(baseUrl);
+
+    const created = await new Promise<{ ok: boolean; roomCode?: string }>((resolve) => {
+      host.emit('room:create', { clientId: 'host-stage-1' }, resolve);
+    });
+    expect(created.ok).toBe(true);
+
+    const joined = await new Promise<{ ok: boolean }>((resolve) => {
+      guest.emit('room:join', { roomCode: created.roomCode!, clientId: 'guest-stage-2' }, resolve);
+    });
+    expect(joined.ok).toBe(true);
+
+    // Non-host attempt to change stage is rejected
+    const guestRejected = await new Promise<{ ok: boolean; errorCode?: string }>((resolve) => {
+      guest.emit('room:selectStage', { stageId: 'stage_3' }, resolve);
+    });
+    expect(guestRejected.ok).toBe(false);
+    expect(guestRejected.errorCode).toBe('NOT_HOST');
+
+    // Host selects Stage 3 -> guest receives real-time room:updated with stage_3
+    const guestSeesStage3 = waitForEvent<RoomSummary>(
+      guest,
+      'room:updated',
+      (s) => s.stageId === 'stage_3',
+    );
+    const hostSelected = await new Promise<{ ok: boolean }>((resolve) => {
+      host.emit('room:selectStage', { stageId: 'stage_3' }, resolve);
+    });
+    expect(hostSelected.ok).toBe(true);
+    const syncedSummary = await guestSeesStage3;
+    expect(syncedSummary.stageId).toBe('stage_3');
+
+    // Start 2P game -> both clients receive playing snapshot on Stage 3 with pizza orders
+    const guestStartSnap = waitForEvent<GameSnapshot>(
+      guest,
+      'game:state',
+      (s) => s.phase === 'playing' && s.stageId === 'stage_3',
+    );
+    const started = await new Promise<{ ok: boolean }>((resolve) => {
+      host.emit('room:start', { solo: false }, resolve);
+    });
+    expect(started.ok).toBe(true);
+    const snap = await guestStartSnap;
+    expect(snap.stageId).toBe('stage_3');
+    expect(
+      snap.orders.every((o) =>
+        ['margherita_pizza', 'pepperoni_pizza', 'veggie_pizza'].includes(o.recipeId),
+      ),
+    ).toBe(true);
+
+    // Rematch keeps Stage 3
+    const rematchSnapPromise = waitForEvent<GameSnapshot>(
+      host,
+      'game:state',
+      (s) => s.phase === 'playing' && s.stageId === 'stage_3' && s.tick === 0,
+    );
+    const rematchAck = await new Promise<{ ok: boolean }>((resolve) => {
+      guest.emit('room:rematch', resolve);
+    });
+    expect(rematchAck.ok).toBe(true);
+    const rematchSnap = await rematchSnapPromise;
+    expect(rematchSnap.stageId).toBe('stage_3');
+  });
 });

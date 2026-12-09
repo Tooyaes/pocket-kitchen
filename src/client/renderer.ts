@@ -4,6 +4,7 @@ import type {
   HeldItem,
   IngredientItem,
   IngredientType,
+  PizzaItem,
   PlateItem,
   PlayerState,
   StationState,
@@ -164,6 +165,13 @@ export class KitchenRenderer {
       case 'crate_cheese':
       case 'crate_lettuce':
       case 'crate_tomato':
+      case 'crate_rice':
+      case 'crate_nori':
+      case 'crate_cucumber':
+      case 'crate_tuna':
+      case 'crate_dough':
+      case 'crate_pepperoni':
+      case 'crate_mushroom':
         this.drawCrate(px, py, station.type);
         break;
       case 'chopping_board':
@@ -171,6 +179,12 @@ export class KitchenRenderer {
         break;
       case 'stove':
         this.drawStove(px, py, station, nowMs);
+        break;
+      case 'rice_cooker':
+        this.drawRiceCooker(px, py, station, nowMs);
+        break;
+      case 'oven':
+        this.drawOven(px, py, station, nowMs);
         break;
       case 'plate_stack':
         this.drawPlateStack(px, py, station.plateCount ?? 0);
@@ -222,6 +236,13 @@ export class KitchenRenderer {
       crate_cheese: { ing: 'cheese', label: 'チーズ' },
       crate_lettuce: { ing: 'lettuce', label: 'レタス' },
       crate_tomato: { ing: 'tomato', label: 'トマト' },
+      crate_rice: { ing: 'rice', label: '生米' },
+      crate_nori: { ing: 'nori', label: '海苔' },
+      crate_cucumber: { ing: 'cucumber', label: 'キュウリ' },
+      crate_tuna: { ing: 'tuna', label: 'マグロ' },
+      crate_dough: { ing: 'dough', label: '生地' },
+      crate_pepperoni: { ing: 'pepperoni', label: 'ペパロニ' },
+      crate_mushroom: { ing: 'mushroom', label: 'マッシュ' },
     };
     const info = map[type];
     if (!info) return;
@@ -229,9 +250,9 @@ export class KitchenRenderer {
     this.drawIngredientGraphic(info.ing, 'raw', px + s / 2, py + s / 2 - 5, 0.92);
 
     ctx.fillStyle = 'rgba(28, 25, 23, 0.85)';
-    ctx.fillRect(px + 7, py + s - 18, s - 14, 13);
+    ctx.fillRect(px + 6, py + s - 18, s - 12, 13);
     ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 10px sans-serif';
+    ctx.font = 'bold 9.5px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(info.label, px + s / 2, py + s - 11.5);
@@ -277,6 +298,61 @@ export class KitchenRenderer {
     }
   }
 
+  private drawCookingStatusOverlay(
+    px: number,
+    py: number,
+    state: 'raw' | 'cooked' | 'burnt' | 'chopped',
+    cookProgress: number,
+    burnProgress: number,
+    burnWarning: boolean,
+    cookBarColor: string,
+    nowMs: number,
+  ): void {
+    const ctx = this.ctx;
+    const s = TILE_PX;
+
+    if (state === 'raw') {
+      this.drawProgressBar(px + 8, py + 4, s - 16, 7, cookProgress, cookBarColor);
+    } else if (state === 'cooked') {
+      if (burnWarning) {
+        const flash = Math.sin(nowMs / 85) > 0;
+        this.drawProgressBar(
+          px + 8,
+          py + 4,
+          s - 16,
+          8,
+          burnProgress,
+          flash ? '#ef4444' : '#f97316',
+        );
+        ctx.fillStyle = flash ? '#ef4444' : '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(px + s - 12, py + 15, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', px + s - 12, py + 15.5);
+      } else {
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.arc(px + s - 12, py + 15, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✓', px + s - 12, py + 15.5);
+      }
+    } else if (state === 'burnt') {
+      const puff = (nowMs / 350) % 1;
+      ctx.fillStyle = `rgba(120, 113, 108, ${(0.7 - puff * 0.6).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(px + s / 2, py + 16 - puff * 10, 6 + puff * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   private drawStove(px: number, py: number, station: StationState, nowMs: number): void {
     const ctx = this.ctx;
     const s = TILE_PX;
@@ -315,50 +391,134 @@ export class KitchenRenderer {
         py + s / 2,
         0.92,
       );
+      this.drawCookingStatusOverlay(
+        px,
+        py,
+        station.item.state,
+        station.item.cookProgress,
+        station.item.burnProgress,
+        Boolean(station.burnWarning),
+        '#f59e0b',
+        nowMs,
+      );
+    }
+  }
 
-      if (station.item.state === 'raw') {
-        this.drawProgressBar(px + 8, py + 4, s - 16, 7, station.item.cookProgress, '#f59e0b');
-      } else if (station.item.state === 'cooked') {
-        if (station.burnWarning) {
-          const flash = Math.sin(nowMs / 85) > 0;
-          this.drawProgressBar(
-            px + 8,
-            py + 4,
-            s - 16,
-            8,
-            station.item.burnProgress,
-            flash ? '#ef4444' : '#f97316',
-          );
-          // Flashing warning badge
-          ctx.fillStyle = flash ? '#ef4444' : '#f59e0b';
-          ctx.beginPath();
-          ctx.arc(px + s - 12, py + 15, 9, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fff';
-          ctx.font = 'bold 12px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('!', px + s - 12, py + 15.5);
-        } else {
-          // Ready check badge
-          ctx.fillStyle = '#22c55e';
-          ctx.beginPath();
-          ctx.arc(px + s - 12, py + 15, 9, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fff';
-          ctx.font = 'bold 11px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('✓', px + s - 12, py + 15.5);
-        }
-      } else if (station.item.state === 'burnt') {
-        // Smoke puff
-        const puff = (nowMs / 350) % 1;
-        ctx.fillStyle = `rgba(120, 113, 108, ${(0.7 - puff * 0.6).toFixed(2)})`;
+  private drawRiceCooker(px: number, py: number, station: StationState, nowMs: number): void {
+    const ctx = this.ctx;
+    const s = TILE_PX;
+
+    // Counter pad
+    ctx.fillStyle = '#334155';
+    this.roundRect(px + 6, py + 6, s - 12, s - 12, 10);
+    ctx.fill();
+
+    // Outer white metallic rice cooker body
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(px + s / 2, py + s / 2 + 1, 21, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Inner pot rim
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(px + s / 2, py + s / 2 + 1, 15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Status LED on front of cooker
+    const item = station.item?.kind === 'ingredient' ? station.item : null;
+    let ledColor = '#64748b';
+    if (item?.state === 'raw') ledColor = '#f97316';
+    else if (item?.state === 'cooked') ledColor = station.burnWarning ? '#ef4444' : '#22c55e';
+    else if (item?.state === 'burnt') ledColor = '#1c1917';
+
+    ctx.fillStyle = ledColor;
+    ctx.beginPath();
+    ctx.arc(px + s / 2, py + s - 10, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (item) {
+      this.drawIngredientGraphic(item.ingredient, item.state, px + s / 2, py + s / 2 + 1, 0.9);
+      // Soft steam puff while cooking/cooked
+      if (item.state === 'raw' || item.state === 'cooked') {
+        const puff = (nowMs / 420) % 1;
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.55 - puff * 0.45).toFixed(2)})`;
         ctx.beginPath();
-        ctx.arc(px + s / 2, py + 16 - puff * 10, 6 + puff * 4, 0, Math.PI * 2);
+        ctx.arc(px + s / 2 - 4, py + 20 - puff * 10, 4 + puff * 3, 0, Math.PI * 2);
         ctx.fill();
       }
+      this.drawCookingStatusOverlay(
+        px,
+        py,
+        item.state,
+        item.cookProgress,
+        item.burnProgress,
+        Boolean(station.burnWarning),
+        '#38bdf8',
+        nowMs,
+      );
+    } else {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('炊飯', px + s / 2, py + s / 2 + 1);
+    }
+  }
+
+  private drawOven(px: number, py: number, station: StationState, nowMs: number): void {
+    const ctx = this.ctx;
+    const s = TILE_PX;
+
+    const pizza = station.item?.kind === 'pizza' ? station.item : null;
+    const activeHeat = pizza !== null && (pizza.state === 'raw' || pizza.state === 'cooked');
+
+    // Brick pizza oven exterior
+    ctx.fillStyle = '#9a3412';
+    this.roundRect(px + 4, py + 5, s - 8, s - 10, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#431407';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Brick accents
+    ctx.fillStyle = 'rgba(254, 215, 170, 0.25)';
+    ctx.fillRect(px + 8, py + 8, 12, 4);
+    ctx.fillRect(px + 25, py + 8, 14, 4);
+    ctx.fillRect(px + 44, py + 8, 10, 4);
+
+    // Oven arch window
+    const glow = activeHeat ? 0.8 + 0.2 * Math.sin(nowMs / 110) : 0;
+    ctx.fillStyle = activeHeat
+      ? `rgba(249, 115, 22, ${(0.35 + glow * 0.35).toFixed(2)})`
+      : '#1c1917';
+    this.roundRect(px + 9, py + 15, s - 18, s - 24, 9);
+    ctx.fill();
+    ctx.strokeStyle = activeHeat ? '#fb923c' : '#57534e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    if (pizza) {
+      this.drawPizzaGraphic(pizza.toppings, pizza.state, px + s / 2, py + s / 2 + 2, 0.92);
+      this.drawCookingStatusOverlay(
+        px,
+        py,
+        pizza.state,
+        pizza.cookProgress,
+        pizza.burnProgress,
+        Boolean(station.burnWarning),
+        '#f97316',
+        nowMs,
+      );
+    } else {
+      ctx.fillStyle = '#fed7aa';
+      ctx.font = 'bold 9.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('オーブン', px + s / 2, py + s / 2 + 3);
     }
   }
 
@@ -369,7 +529,7 @@ export class KitchenRenderer {
     if (count > 0) {
       const visible = Math.min(count, 4);
       for (let i = 0; i < visible; i++) {
-        this.drawPlateGraphic(true, [], px + s / 2, py + s / 2 + 4 - i * 4, 0.9);
+        this.drawPlateGraphic(true, [], false, px + s / 2, py + s / 2 + 4 - i * 4, 0.9);
       }
     }
     this.drawCountBadge(px + s - 14, py + 12, `皿${count}`, count > 0 ? '#16a34a' : '#78716c');
@@ -390,7 +550,7 @@ export class KitchenRenderer {
     if (count > 0) {
       const visible = Math.min(count, 3);
       for (let i = 0; i < visible; i++) {
-        this.drawPlateGraphic(false, [], px + s / 2, py + s / 2 + 2 - i * 4, 0.85);
+        this.drawPlateGraphic(false, [], false, px + s / 2, py + s / 2 + 2 - i * 4, 0.85);
       }
       this.drawCountBadge(px + s - 14, py + 12, `汚${count}`, '#b45309');
     } else {
@@ -420,11 +580,11 @@ export class KitchenRenderer {
     const dirty = station.dirtyCount ?? 0;
     const clean = station.cleanCount ?? 0;
     if (dirty > 0) {
-      this.drawPlateGraphic(false, [], px + 24, py + 36, 0.62);
+      this.drawPlateGraphic(false, [], false, px + 24, py + 36, 0.62);
       this.drawCountBadge(px + 17, py + 52, `汚${dirty}`, '#b45309');
     }
     if (clean > 0) {
-      this.drawPlateGraphic(true, [], px + 42, py + 36, 0.62);
+      this.drawPlateGraphic(true, [], false, px + 42, py + 36, 0.62);
       this.drawCountBadge(px + 47, py + 52, `済${clean}`, '#16a34a');
     }
     if (dirty === 0 && clean === 0) {
@@ -599,8 +759,10 @@ export class KitchenRenderer {
   private drawHeldItem(item: HeldItem, cx: number, cy: number, scale: number): void {
     if (item.kind === 'ingredient') {
       this.drawIngredientGraphic(item.ingredient, item.state, cx, cy, scale);
+    } else if (item.kind === 'pizza') {
+      this.drawPizzaGraphic(item.toppings, item.state, cx, cy, scale);
     } else {
-      this.drawPlateGraphic(item.clean, item.ingredients, cx, cy, scale);
+      this.drawPlateGraphic(item.clean, item.ingredients, Boolean(item.baked), cx, cy, scale);
     }
   }
 
@@ -624,7 +786,6 @@ export class KitchenRenderer {
       ctx.strokeStyle = '#b4691e';
       ctx.lineWidth = 2;
       ctx.stroke();
-      // Sesame seeds
       ctx.fillStyle = '#fef3c7';
       ctx.fillRect(-5, -5, 3, 2);
       ctx.fillRect(3, -4, 3, 2);
@@ -642,7 +803,6 @@ export class KitchenRenderer {
       ctx.lineWidth = 2;
       ctx.stroke();
       if (state === 'cooked') {
-        // Grill marks
         ctx.strokeStyle = '#451a03';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -699,6 +859,283 @@ export class KitchenRenderer {
         ctx.fillStyle = '#16a34a';
         ctx.fillRect(-3, -12, 6, 4);
       }
+    } else if (ingredient === 'rice') {
+      if (state === 'burnt') {
+        ctx.fillStyle = '#292524';
+        ctx.strokeStyle = '#57534e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (state === 'cooked') {
+        // Fluffy steamed white rice mound
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 13, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-6, -3, 3, 2);
+        ctx.fillRect(2, -4, 3, 2);
+        ctx.fillRect(-1, 2, 3, 2);
+      } else {
+        // Uncooked cream rice grains bag/pile
+        ctx.fillStyle = '#fef3c7';
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 12, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(-5, -2, 3, 2);
+        ctx.fillRect(2, -1, 3, 2);
+        ctx.fillRect(-2, 3, 3, 2);
+      }
+    } else if (ingredient === 'nori') {
+      // Dark green-black crisp nori seaweed sheet
+      ctx.fillStyle = '#0f2f24';
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-13, -10, 26, 20);
+      ctx.strokeRect(-13, -10, 26, 20);
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.22)';
+      ctx.fillRect(-10, -5, 20, 2);
+      ctx.fillRect(-10, 2, 20, 2);
+    } else if (ingredient === 'cucumber') {
+      if (state === 'chopped') {
+        // 3 sliced cucumber rounds
+        const offsets = [
+          { x: -6, y: -3 },
+          { x: 6, y: -2 },
+          { x: 0, y: 5 },
+        ];
+        for (const o of offsets) {
+          ctx.fillStyle = '#15803d';
+          ctx.beginPath();
+          ctx.arc(o.x, o.y, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#bbf7d0';
+          ctx.beginPath();
+          ctx.arc(o.x, o.y, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // Whole elongated cucumber
+        ctx.fillStyle = '#16a34a';
+        ctx.strokeStyle = '#14532d';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 14, 6.5, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (ingredient === 'tuna') {
+      if (state === 'chopped') {
+        // Neat sashimi strips
+        ctx.fillStyle = '#f43f5e';
+        ctx.strokeStyle = '#9f1239';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(-11, -7, 22, 5.5);
+        ctx.strokeRect(-11, -7, 22, 5.5);
+        ctx.fillRect(-11, 1, 22, 5.5);
+        ctx.strokeRect(-11, 1, 22, 5.5);
+        ctx.fillStyle = '#fecdd3';
+        ctx.fillRect(-7, -5, 14, 1.5);
+        ctx.fillRect(-7, 3, 14, 1.5);
+      } else {
+        // Whole sashimi tuna block
+        ctx.fillStyle = '#e11d48';
+        ctx.strokeStyle = '#881337';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 14, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#fda4af';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-8, -4);
+        ctx.lineTo(-2, 4);
+        ctx.moveTo(0, -5);
+        ctx.lineTo(6, 4);
+        ctx.stroke();
+      }
+    } else if (ingredient === 'dough') {
+      // Pale raw pizza dough disc
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#ca8a04';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (ingredient === 'pepperoni') {
+      if (state === 'chopped') {
+        const coords = [
+          { x: -6, y: -3 },
+          { x: 6, y: -2 },
+          { x: 0, y: 5 },
+        ];
+        for (const c of coords) {
+          ctx.fillStyle = '#b91c1c';
+          ctx.strokeStyle = '#7f1d1d';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 5.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fca5a5';
+          ctx.fillRect(c.x - 2, c.y - 1, 2, 2);
+        }
+      } else {
+        ctx.fillStyle = '#991b1b';
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 13, 8, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fecaca';
+        ctx.fillRect(-5, -2, 2.5, 2.5);
+        ctx.fillRect(2, 1, 2.5, 2.5);
+      }
+    } else if (ingredient === 'mushroom') {
+      if (state === 'chopped') {
+        const coords = [
+          { x: -6, y: -2 },
+          { x: 6, y: -2 },
+          { x: 0, y: 5 },
+        ];
+        for (const c of coords) {
+          ctx.fillStyle = '#92400e';
+          ctx.beginPath();
+          ctx.arc(c.x, c.y - 1, 5, Math.PI, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(c.x - 2.2, c.y - 1, 4.4, 4);
+        }
+      } else {
+        // Whole mushroom
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(-4, 1, 8, 9);
+        ctx.fillStyle = '#a16207';
+        ctx.strokeStyle = '#713f12';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 1, 11, Math.PI, Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawPizzaGraphic(
+    toppings: ReadonlyArray<IngredientType>,
+    state: PizzaItem['state'],
+    cx: number,
+    cy: number,
+    scale: number,
+  ): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    if (state === 'burnt') {
+      ctx.fillStyle = '#1c1917';
+      ctx.strokeStyle = '#57534e';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const baked = state === 'cooked';
+    const hasTomato = toppings.includes('tomato');
+    const hasCheese = toppings.includes('cheese');
+    const hasPepperoni = toppings.includes('pepperoni');
+    const hasMushroom = toppings.includes('mushroom');
+
+    // Crust rim
+    ctx.fillStyle = baked ? '#d97706' : '#fef08a';
+    ctx.strokeStyle = baked ? '#92400e' : '#ca8a04';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner dough / tomato sauce
+    ctx.fillStyle = hasTomato ? (baked ? '#dc2626' : '#ef4444') : '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cheese layer
+    if (hasCheese) {
+      ctx.fillStyle = baked ? '#facc15' : '#fef08a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pepperoni slices
+    if (hasPepperoni) {
+      ctx.fillStyle = baked ? '#991b1b' : '#dc2626';
+      const pts = [
+        [-4.5, -3.5],
+        [4.5, -3],
+        [0, 4.5],
+      ];
+      for (const [px, py] of pts) {
+        ctx.beginPath();
+        ctx.arc(px, py, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Mushroom slices
+    if (hasMushroom) {
+      ctx.fillStyle = baked ? '#713f12' : '#92400e';
+      const pts = [
+        [-4.5, -2.5],
+        [4.5, -2],
+        [0, 4],
+      ];
+      for (const [mx, my] of pts) {
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.8, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(mx - 1.2, my, 2.4, 2.2);
+        ctx.fillStyle = baked ? '#713f12' : '#92400e';
+      }
+    }
+
+    // Subtle basil / slice lines when freshly baked
+    if (baked) {
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(12, 0);
+      ctx.moveTo(0, -12);
+      ctx.lineTo(0, 12);
+      ctx.stroke();
     }
 
     ctx.restore();
@@ -707,6 +1144,7 @@ export class KitchenRenderer {
   private drawPlateGraphic(
     clean: boolean,
     ingredients: PlateItem['ingredients'],
+    baked: boolean,
     cx: number,
     cy: number,
     scale: number,
@@ -743,62 +1181,165 @@ export class KitchenRenderer {
     }
 
     if (ingredients.length > 0) {
-      const hasBun = ingredients.some((i) => i.ingredient === 'bun');
-      const hasMeat = ingredients.some((i) => i.ingredient === 'meat');
-      const hasCheese = ingredients.some((i) => i.ingredient === 'cheese');
-      const hasLettuce = ingredients.some((i) => i.ingredient === 'lettuce');
-      const hasTomato = ingredients.some((i) => i.ingredient === 'tomato');
+      const hasSushi = ingredients.some(
+        (i) =>
+          i.ingredient === 'nori' ||
+          i.ingredient === 'rice' ||
+          i.ingredient === 'cucumber' ||
+          i.ingredient === 'tuna',
+      );
+      const hasPizza =
+        baked ||
+        ingredients.some(
+          (i) =>
+            i.ingredient === 'dough' ||
+            i.ingredient === 'pepperoni' ||
+            i.ingredient === 'mushroom',
+        );
 
-      let y = 6;
-      if (hasBun) {
-        ctx.fillStyle = '#d98a36';
-        ctx.beginPath();
-        ctx.ellipse(0, y, 12, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        y -= 3;
-      }
-      if (hasLettuce) {
-        ctx.fillStyle = '#4ade80';
-        ctx.beginPath();
-        ctx.ellipse(0, y, 12, 4, 0, 0, Math.PI * 2);
-        ctx.fill();
-        y -= 2.5;
-      }
-      if (hasTomato) {
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.ellipse(0, y, 10, 3.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        y -= 2.5;
-      }
-      if (hasMeat) {
-        ctx.fillStyle = '#78350f';
-        ctx.beginPath();
-        ctx.ellipse(0, y, 11.5, 4.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        y -= 3;
-      }
-      if (hasCheese) {
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(-10, y - 2, 20, 4);
-        y -= 2.5;
-      }
-      if (hasBun) {
-        ctx.fillStyle = '#f2ae52';
-        ctx.beginPath();
-        ctx.ellipse(0, y - 1, 12, 6, 0, Math.PI, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.ellipse(0, y - 1, 12, 3.5, 0, 0, Math.PI);
-        ctx.fill();
-        // Sesame dots
-        ctx.fillStyle = '#fef3c7';
-        ctx.fillRect(-4, y - 4, 2, 1.5);
-        ctx.fillRect(2, y - 4, 2, 1.5);
+      if (hasSushi) {
+        this.drawPlatedSushi(ingredients);
+      } else if (hasPizza) {
+        const toppings = ingredients
+          .filter((i) => i.ingredient !== 'dough')
+          .map((i) => i.ingredient);
+        this.drawPizzaGraphic(toppings, baked ? 'cooked' : 'raw', 0, 0, 0.92);
+      } else {
+        this.drawPlatedBurger(ingredients);
       }
     }
 
     ctx.restore();
+  }
+
+  private drawPlatedSushi(ingredients: PlateItem['ingredients']): void {
+    const ctx = this.ctx;
+    const hasNori = ingredients.some((i) => i.ingredient === 'nori');
+    const hasRice = ingredients.some((i) => i.ingredient === 'rice');
+    const hasCucumber = ingredients.some((i) => i.ingredient === 'cucumber');
+    const hasTuna = ingredients.some((i) => i.ingredient === 'tuna');
+
+    // Complete maki roll visuals (3 neat cut sushi pieces!)
+    if (hasNori && hasRice && (hasCucumber || hasTuna)) {
+      const pieces = [
+        { x: -7, y: -3 },
+        { x: 7, y: -3 },
+        { x: 0, y: 6 },
+      ];
+      for (const p of pieces) {
+        // Outer nori ring
+        ctx.fillStyle = '#0f2f24';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        // White rice ring
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Center filling(s)
+        if (hasCucumber && hasTuna) {
+          ctx.fillStyle = '#22c55e';
+          ctx.beginPath();
+          ctx.arc(p.x - 1.3, p.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f43f5e';
+          ctx.beginPath();
+          ctx.arc(p.x + 1.3, p.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (hasCucumber) {
+          ctx.fillStyle = '#22c55e';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (hasTuna) {
+          ctx.fillStyle = '#f43f5e';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      return;
+    }
+
+    // Partial sushi assembly layers on plate
+    if (hasNori) {
+      ctx.fillStyle = '#0f2f24';
+      ctx.fillRect(-10, -8, 20, 16);
+    }
+    if (hasRice) {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 9, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (hasCucumber) {
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(-7, -2.5, 14, 3);
+    }
+    if (hasTuna) {
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(-7, 1, 14, 3.5);
+    }
+  }
+
+  private drawPlatedBurger(ingredients: PlateItem['ingredients']): void {
+    const ctx = this.ctx;
+    const hasBun = ingredients.some((i) => i.ingredient === 'bun');
+    const hasMeat = ingredients.some((i) => i.ingredient === 'meat');
+    const hasCheese = ingredients.some((i) => i.ingredient === 'cheese');
+    const hasLettuce = ingredients.some((i) => i.ingredient === 'lettuce');
+    const hasTomato = ingredients.some((i) => i.ingredient === 'tomato');
+
+    let y = 6;
+    if (hasBun) {
+      ctx.fillStyle = '#d98a36';
+      ctx.beginPath();
+      ctx.ellipse(0, y, 12, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      y -= 3;
+    }
+    if (hasLettuce) {
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.ellipse(0, y, 12, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      y -= 2.5;
+    }
+    if (hasTomato) {
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.ellipse(0, y, 10, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      y -= 2.5;
+    }
+    if (hasMeat) {
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath();
+      ctx.ellipse(0, y, 11.5, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      y -= 3;
+    }
+    if (hasCheese) {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-10, y - 2, 20, 4);
+      y -= 2.5;
+    }
+    if (hasBun) {
+      ctx.fillStyle = '#f2ae52';
+      ctx.beginPath();
+      ctx.ellipse(0, y - 1, 12, 6, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(0, y - 1, 12, 3.5, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(-4, y - 4, 2, 1.5);
+      ctx.fillRect(2, y - 4, 2, 1.5);
+    }
   }
 
   private drawProgressBar(

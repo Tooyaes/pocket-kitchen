@@ -6,6 +6,8 @@ export type RoomErrorCode =
   | 'ROOM_FULL'
   | 'GAME_IN_PROGRESS'
   | 'NOT_IN_ROOM'
+  | 'NOT_HOST'
+  | 'INVALID_STAGE'
   | 'TIMEOUT'
   | 'UNKNOWN';
 
@@ -38,6 +40,10 @@ export interface ClientToServerEvents {
   'room:rejoin': (
     payload: { roomCode: string; name?: string; clientId?: string },
     ack: (res: RoomJoinAck) => void,
+  ) => void;
+  'room:selectStage': (
+    payload: { stageId: string },
+    ack: (res: SimpleAck) => void,
   ) => void;
   'room:start': (payload: { solo?: boolean } | undefined, ack: (res: SimpleAck) => void) => void;
   'room:rematch': (ack: (res: SimpleAck) => void) => void;

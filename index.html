@@ -41,7 +41,7 @@
         <div class="lobby-card">
           <div class="lobby-main">
             <header class="brand">
-              <div class="brand-badge">🍳 MVP v1.0 ・ 横画面プレイ</div>
+              <div class="brand-badge">🍳 v1.1 ・ 全3ステージ・横画面プレイ</div>
               <h1>Pocket Kitchen</h1>
               <p class="subtitle">スマホ2台・2人協力リアルタイムクッキング</p>
             </header>
@@ -85,6 +85,19 @@
                 <div id="copy-feedback" class="copy-feedback" aria-live="polite"></div>
               </div>
 
+              <div id="stage-picker" class="stage-picker">
+                <div class="stage-picker-header">
+                  <span class="stage-picker-label">ステージ選択</span>
+                  <span id="stage-picker-hint" class="stage-picker-hint">タップして切替</span>
+                </div>
+                <div
+                  id="stage-options"
+                  class="stage-options"
+                  role="radiogroup"
+                  aria-label="ステージ選択"
+                ></div>
+              </div>
+
               <div class="players-grid">
                 <div id="slot-1" class="player-slot empty">
                   <span class="chef-dot p1"></span>
@@ -116,10 +129,14 @@
             </div>
           </div>
 
-          <!-- Recipe Cheat Sheet -->
+          <!-- Recipe Cheat Sheet (synced to selected stage) -->
           <aside class="recipe-guide">
-            <div class="guide-title">ステージ1 メニュー（3種類）</div>
-            <div class="recipe-list">
+            <div class="guide-header-row">
+              <div id="guide-title" class="guide-title">ステージ1：クラシックバーガーキッチン</div>
+              <span id="guide-badge" class="guide-badge">オープン</span>
+            </div>
+            <div id="guide-desc" class="guide-desc">自由に行き来できる王道キッチン</div>
+            <div id="guide-recipe-list" class="recipe-list">
               <div class="recipe-pill">
                 <strong>シンプル</strong>
                 <span>バンズ + 焼パティ</span>
@@ -133,7 +150,7 @@
                 <span>バンズ + 焼パティ + 切レタス + 切トマト</span>
               </div>
             </div>
-            <p class="guide-tip">
+            <p id="guide-tip" class="guide-tip">
               💡 生肉はコンロで焼き（焦げ注意！）、チーズ・野菜はまな板で切って皿に盛り付けよう。提供後に返却された汚れた皿はシンクで洗って再利用！
             </p>
           </aside>
@@ -206,6 +223,7 @@
         <div class="result-card">
           <div class="result-summary">
             <div class="result-title">タイムアップ！</div>
+            <div id="result-stage-name" class="result-stage-name">ステージ1：クラシックバーガーキッチン</div>
             <div id="result-stars" class="result-stars">★★★</div>
             <div class="result-score-box">
               <div class="result-score-label">トータルスコア</div>

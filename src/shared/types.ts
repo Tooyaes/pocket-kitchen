@@ -1,4 +1,16 @@
-export type IngredientType = 'bun' | 'meat' | 'cheese' | 'lettuce' | 'tomato';
+export type IngredientType =
+  | 'bun'
+  | 'meat'
+  | 'cheese'
+  | 'lettuce'
+  | 'tomato'
+  | 'rice'
+  | 'nori'
+  | 'cucumber'
+  | 'tuna'
+  | 'dough'
+  | 'pepperoni'
+  | 'mushroom';
 
 export type IngredientState = 'raw' | 'chopped' | 'cooked' | 'burnt';
 
@@ -16,13 +28,24 @@ export interface IngredientItem {
   burnProgress: number; // 0..1 (progress after cooked toward burnt)
 }
 
+export interface PizzaItem {
+  kind: 'pizza';
+  /** Chopped toppings placed on top of the pizza dough (dough itself is implicit) */
+  toppings: IngredientType[];
+  state: 'raw' | 'cooked' | 'burnt';
+  cookProgress: number; // 0..1
+  burnProgress: number; // 0..1
+}
+
 export interface PlateItem {
   kind: 'plate';
   clean: boolean;
   ingredients: PlatedIngredient[];
+  /** True when this plate holds a finished oven-baked dish (e.g. baked pizza) */
+  baked?: boolean;
 }
 
-export type HeldItem = IngredientItem | PlateItem;
+export type HeldItem = IngredientItem | PlateItem | PizzaItem;
 
 export type TileType =
   | 'floor'
@@ -33,8 +56,17 @@ export type TileType =
   | 'crate_cheese'
   | 'crate_lettuce'
   | 'crate_tomato'
+  | 'crate_rice'
+  | 'crate_nori'
+  | 'crate_cucumber'
+  | 'crate_tuna'
+  | 'crate_dough'
+  | 'crate_pepperoni'
+  | 'crate_mushroom'
   | 'chopping_board'
   | 'stove'
+  | 'rice_cooker'
+  | 'oven'
   | 'plate_stack'
   | 'plate_return'
   | 'sink'
@@ -59,7 +91,7 @@ export interface StationState {
   cleanCount?: number;
   /** Used by sink (0..1) */
   washProgress?: number;
-  /** True when stove has cooked meat entering the danger zone before burning */
+  /** True when stove / rice_cooker / oven item is entering the danger zone before burning */
   burnWarning?: boolean;
 }
 
@@ -75,6 +107,7 @@ export interface RecipeDefinition {
   shortName: string;
   baseScore: number;
   timeLimit: number;
+  requiresOven?: boolean;
   requirements: RecipeRequirement[];
 }
 
@@ -178,6 +211,11 @@ export interface GameSnapshot {
 export interface StageDefinition {
   id: string;
   name: string;
+  shortName: string;
+  themeIcon: string;
+  badge: string;
+  description: string;
+  guideTip: string;
   width: number;
   height: number;
   matchDurationSec: number;
@@ -187,5 +225,7 @@ export interface StageDefinition {
   starThresholds: [number, number, number];
   recipeIds: string[];
   spawns: Record<PlayerSlot, { x: number; y: number }>;
+  /** Divider counter tiles opened into walkable floor during solo practice mode */
+  soloPassages?: GridPos[];
   tiles: TileType[][];
 }
