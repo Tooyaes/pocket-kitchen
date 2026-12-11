@@ -1,4 +1,10 @@
-import type { GameSnapshot, PlayerInput, PlayerSlot, RoomSummary } from './types.js';
+import type {
+  GameResult,
+  GameSnapshot,
+  PlayerInput,
+  PlayerSlot,
+  RoomSummary,
+} from './types.js';
 
 export type RoomErrorCode =
   | 'INVALID_CODE'
@@ -28,34 +34,117 @@ export interface SimpleAck {
   errorCode?: RoomErrorCode;
 }
 
-export interface ClientToServerEvents {
-  'room:create': (
-    payload: { name?: string; clientId?: string } | undefined,
-    ack: (res: RoomJoinAck) => void,
-  ) => void;
-  'room:join': (
-    payload: { roomCode: string; name?: string; clientId?: string },
-    ack: (res: RoomJoinAck) => void,
-  ) => void;
-  'room:rejoin': (
-    payload: { roomCode: string; name?: string; clientId?: string },
-    ack: (res: RoomJoinAck) => void,
-  ) => void;
-  'room:selectStage': (
-    payload: { stageId: string },
-    ack: (res: SimpleAck) => void,
-  ) => void;
-  'room:start': (payload: { solo?: boolean } | undefined, ack: (res: SimpleAck) => void) => void;
-  'room:rematch': (ack: (res: SimpleAck) => void) => void;
-  'room:return_lobby': (ack: (res: SimpleAck) => void) => void;
-  'room:leave': () => void;
-  'player:input': (input: PlayerInput) => void;
-  'player:interact': () => void;
-  'player:action_tap': () => void;
+export interface CreateRoomResponse {
+  ok: boolean;
+  roomCode?: string;
+  error?: string;
+  errorCode?: RoomErrorCode;
 }
 
-export interface ServerToClientEvents {
-  'room:updated': (summary: RoomSummary) => void;
-  'game:state': (snapshot: GameSnapshot) => void;
-  'room:error': (payload: { message: string }) => void;
+export interface HealthResponse {
+  ok: boolean;
+  service: string;
+  version: string;
+  runtime: string;
 }
+
+export interface GameOverPayload {
+  roomCode: string;
+  stageId: string;
+  result: GameResult;
+  snapshot: GameSnapshot;
+}
+
+export interface RoomClosedPayload {
+  roomCode: string;
+  reason: string;
+}
+
+// ==================== Standard JSON WebSocket Protocol ====================
+
+export type ClientWsMessage =
+  | {
+      type: 'ping';
+      reqId?: string;
+      ts?: number;
+    }
+  | {
+      type: 'room:create';
+      reqId: string;
+      payload?: { name?: string; clientId?: string };
+    }
+  | {
+      type: 'room:join';
+      reqId: string;
+      payload: { roomCode: string; name?: string; clientId?: string };
+    }
+  | {
+      type: 'room:rejoin';
+      reqId: string;
+      payload: { roomCode: string; name?: string; clientId?: string };
+    }
+  | {
+      type: 'room:selectStage';
+      reqId: string;
+      payload: { stageId: string };
+    }
+  | {
+      type: 'room:start';
+      reqId: string;
+      payload?: { solo?: boolean };
+    }
+  | {
+      type: 'room:rematch';
+      reqId: string;
+    }
+  | {
+      type: 'room:return_lobby';
+      reqId: string;
+    }
+  | {
+      type: 'room:leave';
+      reqId?: string;
+    }
+  | {
+      type: 'player:input';
+      payload: PlayerInput;
+    }
+  | {
+      type: 'player:interact';
+    }
+  | {
+      type: 'player:action_tap';
+    };
+
+export type ServerWsMessage =
+  | {
+      type: 'pong';
+      reqId?: string;
+      ts?: number;
+      serverTs: number;
+    }
+  | {
+      type: 'ack';
+      reqId: string;
+      data: RoomJoinAck | SimpleAck;
+    }
+  | {
+      type: 'room:updated';
+      payload: RoomSummary;
+    }
+  | {
+      type: 'game:state';
+      payload: GameSnapshot;
+    }
+  | {
+      type: 'game:over';
+      payload: GameOverPayload;
+    }
+  | {
+      type: 'room:closed';
+      payload: RoomClosedPayload;
+    }
+  | {
+      type: 'room:error';
+      payload: { message: string; errorCode?: RoomErrorCode };
+    };

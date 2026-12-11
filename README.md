@@ -1,30 +1,27 @@
 # Pocket Kitchen（スマホ版オーバークック）
 
-スマホ2台・2人協力で遊べるリアルタイム2Dクッキングゲーム（MVP v1.0）です。  
-1つの Node.js (Express + Socket.IO) アプリで、ビルド済み HTML5 Canvas クライアントの静的配信と権威サーバー方式のリアルタイム同期をまとめて処理します。
+スマホ2台・2人協力で遊べるリアルタイム2Dクッキングゲーム（v1.2）です。  
+**Cloudflare Workers + SQLite-backed Durable Objects + Workers Static Assets** 構成により、無料枠でもスリープなし・超低遅延で常時稼働します。
 
 ---
 
-## 主な機能（MVP v1.0）
+## 主な機能（v1.2）
 
-- **4桁ルームコード & URL共有リンク**
-  - ホストがルームを作成すると 4桁コードと `?room=XXXX` 共有リンクを発行（ワンタップコピー対応）
-  - 2人目は4桁コード入力、または共有URLを開くだけで即合流
-  - ロビーには2人協力開始のほか、動作確認用の **「1人で練習開始」** ボタンも搭載
-- **権威サーバー方式のリアルタイム同期（Socket.IO）**
-  - 2人のプレイヤー位置・向き・所持アイテム・調理進捗・焦げ状態・注文キュー・スコア・残り時間をサーバー側 20Hz ループで一元管理
-  - 制限時間終了後に星評価・スコア・提供数のリザルト画面を表示し、ワンタップで再戦可能
-- **スマホ横持ち（ランドスケープ）最適化 UI & PCキーボード両対応**
-  - 横持ち前提の3カラム構成（左：仮想ジョイスティック / 中央：キッチン全体Canvas / 右：`持つ/置く`・`切る/洗う` ボタン、マルチタッチ対応）で親指とプレイ画面が被りにくい設計
-  - 縦持ちで開いた場合は「スマホを横向きにして遊んでください」の回転案内オーバーレイを自動表示（対応ブラウザではユーザー操作起点で横画面ロックも試行）
-  - 誤スクロール・ピンチズーム・テキスト選択を抑止し、`safe-area-inset`・`100dvh` 対応でノッチやホームバーを避けて全面表示
-  - PCブラウザ確認用にキーボード操作にも対応
-- **王道シンプル調理ゲームループ（Stage 1：クラシックバーガーキッチン）**
-  - **メニュー3種類**：
-    1. **シンプルバーガー**：バンズ ＋ 焼パティ
-    2. **チーズバーガー**：バンズ ＋ 焼パティ ＋ 切チーズ
-    3. **クラシックバーガー**：バンズ ＋ 焼パティ ＋ 切レタス ＋ 切トマト
-  - **設備**：食材ボックス5種、まな板（切るゲージ）、コンロ＆フライパン（焼くゲージ＋焦げ警告＋焦げ状態）、カウンター、皿置き場、提供口、返却口、シンク（汚れた皿を洗って再利用）、ゴミ箱
+- **全3ステージ & ロビーでのリアルタイムステージ選択同期**
+  - **Stage 1：クラシックバーガーキッチン**（シンプル／チーズ／クラシックバーガー）
+  - **Stage 2：分断カウンター寿司キッチン**（かっぱ巻／鉄火巻／海鮮ロール・左右分断＆受け渡し協力）
+  - **Stage 3：役割分担ピザキッチン**（マルゲリータ／ペパロニ／ベジタブルピザ・オーブン焼き＆分業）
+  - ホストが選んだステージはゲスト画面へリアルタイム同期され、1人練習モードでは分断カウンターの通路が自動開放されます。
+- **4桁ルームコード & URL共有リンク & 切断復帰**
+  - 4桁ルームコードと `?room=XXXX` 共有リンクを発行（ワンタップコピー対応）
+  - 永続 `clientId` による切断猶予（ロビー90秒・試合中60秒）と、指数バックオフ自動再接続＆自動 `room:rejoin`（座標・持ち物・スコア維持）に対応
+- **Cloudflare Workers + Durable Objects（1ルーム = 1 DO）**
+  - 標準 WebSocket（JSONプロトコル・`reqId` ack・ping/pong ハートビート）で 20Hz 権威ゲームループを同期
+  - `new_sqlite_classes` マイグレーションにより Cloudflare Workers 無料枠で利用可能
+  - Vite ビルド済み静的クライアントを Workers Static Assets から直接配信
+- **スマホ横持ち（ランドスケープ）最適化 UI & iOS Safari 対策**
+  - 横持ち3カラム構成（左：仮想ジョイスティック / 中央：Canvas / 右：`持つ/置く`・`切る/洗う` ボタン、マルチタッチ対応）
+  - iOS Safari のダブルタップズーム・ピンチズーム抑止、Canvas 同サイズ再代入0回ガード、注文HUD差分更新、PCキーボード操作両対応
 
 ---
 
@@ -38,112 +35,114 @@
 
 ---
 
-## ローカル起動手順
+## アーキテクチャ概要
+
+- **Worker エントリーポイント**（`src/worker/index.ts`）
+  - `GET /api/health` — 稼働・バージョン確認 JSON（`version: "1.2.0"`, `runtime: "cloudflare-workers"`）
+  - `POST /api/rooms` — 空いている 4桁ルームコードを Durable Object に予約して発行
+  - `GET /api/ws/:roomCode` — WebSocket Upgrade リクエストを `KITCHEN_ROOMS.idFromName(roomCode)` の Durable Object へ転送
+  - その他すべて — `ASSETS` バインディング（Workers Static Assets / SPA フォールバック）から静的ファイル配信
+- **Durable Object**（`src/worker/roomDurableObject.ts` + `src/engine/roomSession.ts`）
+  - 1ルーム = 1 `KitchenRoomDO` インスタンス（`wrangler.jsonc` で `new_sqlite_classes` 指定）
+  - 最大2人管理、ホスト権限ステージ選択、20Hz `GameEngine` ループ、切断猶予・再復帰、ワンタップ再戦を処理
+
+---
+
+## ローカル開発手順
 
 ### 前提条件
-- Node.js 20 以上（推奨: Node.js 22）
+- Node.js 20 以上（推奨: Node.js 22+）
 
 ### 1. 依存パッケージのインストール
 ```bash
 npm install
 ```
 
-### 2. 本番ビルド＆起動（推奨：1アプリ構成で確認）
+### 2. ローカル起動（Workers + Static Assets 統合確認・推奨）
 ```bash
-npm run build
-npm start
+npm run dev
 ```
-起動後、ブラウザで `http://localhost:3000` を開きます。  
-（環境変数 `PORT` で待ち受けポートを変更できます。デフォルトは `3000`）
+フロントエンドを `dist/client` にビルドしたうえで `wrangler dev` を起動します。  
+起動後、ブラウザで `http://127.0.0.1:8787` を開いて動作確認できます。
 
-### 3. 開発モード（ホットリロード）
-2つのターミナルでそれぞれ起動します。
+### 3. フロントエンド HMR 開発モード（任意）
+2つのターミナルで並行起動すると Vite のホットリロードが使えます（`/api` の HTTP / WebSocket は自動的に `127.0.0.1:8787` へプロキシされます）：
 ```bash
-# ターミナル1: バックエンド（ポート3000）
-npm run dev:server
+# ターミナル1: Cloudflare Worker + Durable Object（ポート 8787）
+npm run dev:worker
 
-# ターミナル2: フロントエンド Vite（ポート5173 -> /socket.io, /api を3000へプロキシ）
+# ターミナル2: Vite 開発サーバー（ポート 5173）
 npm run dev:client
 ```
 
 ---
 
-## LAN / Tailscale 経由でのスマホ2台テスト手順
-
-サーバーはデフォルトで `0.0.0.0:3000` にバインドされるため、同一Wi-Fi（LAN）または Tailscale ネットワーク内のスマホからそのまま接続できます。
-
-1. PCで本番ビルドしてサーバーを起動します：
-   ```bash
-   npm run build
-   npm start
-   ```
-2. PCのLAN IP（例：`192.168.1.25`）または Tailscale IP（例：`100.x.y.z`）を確認します：
-   ```bash
-   # Linux / macOS
-   hostname -I
-   # Tailscale を使う場合
-   tailscale ip -4
-   ```
-3. **1台目のスマホ** のブラウザで `http://<PCのIP>:3000` を開き、「ルームをつくる」をタップします。
-4. 表示された **共有リンク（`?room=XXXX`）をコピー** して2台目に送るか、**2台目のスマホ** で同じアドレスを開いて **4桁コード** を入力します。
-5. 2人揃ったら「2人でゲーム開始」をタップしてプレイ開始！
-   - ※ スマホ1台だけ先に確認したい場合は「1人で練習開始」で即プレイ可能です。
-
----
-
-## 自動テスト・型チェック
+## 自動テスト・型チェック・ビルド確認
 
 ```bash
 # TypeScript 型チェック
 npm run typecheck
 
-# 自動テスト全件実行（調理ロジック・レシピ判定・焦げ・皿洗い・ルーム同期・Socket.IO結合テスト）
+# Vitest 自動テスト全件実行（レシピ・調理ロジック・3ステージ・HUD/Canvas・WebSocketルーム同期・切断復帰）
 npm test
+
+# クライアント本番ビルド + 型チェック
+npm run build
+
+# Cloudflare デプロイのドライラン検証（アカウント認証不要でバンドル・設定を検証）
+npm run deploy:dry-run
 ```
 
 ---
 
-## デプロイ手順
+## Cloudflare Workers へのデプロイ手順
 
-### Render（無料枠 / `render.yaml` 同梱）
-1. このリポジトリを GitHub にプッシュします。
-2. [Render](https://render.com/) ダッシュボードで **New → Blueprint**（または **Web Service**）を選択し、リポジトリを接続します。
-3. 同梱の `render.yaml` により以下が自動設定されます：
-   - Build Command: `npm ci --include=dev && npm run build`
-   - Start Command: `npm start`
-   - Health Check Path: `/api/health`
-   - Plan: `free`
-4. デプロイ完了後、発行された `https://<your-app>.onrender.com` をスマホ2台で開いて遊べます。
+### 方法 A：GitHub 連携（Cloudflare Workers Builds・推奨）
+`main` ブランチへのプッシュだけで自動ビルド＆デプロイできます。
 
-### Docker
+1. Cloudflare ダッシュボードで **Workers & Pages → Create → Import a repository** を選択し、`pocket-kitchen` リポジトリを連携します。
+2. ビルド設定を以下のように指定します：
+   - **Production branch**: `main`
+   - **Build command**: `npm run build`
+   - **Deploy command**: `npx wrangler deploy`
+3. デプロイ完了後、発行された `https://pocket-kitchen.<your-subdomain>.workers.dev` をスマホ2台で開いてプレイできます（`/api/health` で稼働確認可能）。
+
+### 方法 B：手元から CLI で直接デプロイ
 ```bash
-docker build -t pocket-kitchen .
-docker run -p 3000:3000 pocket-kitchen
+# 初回のみ Cloudflare ログイン
+npx wrangler login
+
+# ビルド＆本番デプロイ
+npm run deploy
 ```
 
 ---
 
-## ディレクトリ構成（拡張しやすいモジュール設計）
+## ディレクトリ構成
 
 ```text
+wrangler.jsonc              # Cloudflare Workers + Static Assets + SQLite DO 設定
 src/
 ├── shared/
-│   ├── types.ts        # ゲーム状態・アイテム・設備・スナップショット型定義
-│   ├── recipes.ts      # レシピ定義・食材ステータス判定・注文マッチング（純粋関数）
-│   ├── stages.ts       # ステージマップ定義（文字グリッドからパース、v1.1以降で複数ステージ追加可能）
-│   └── protocol.ts     # Socket.IO 型付きイベント定義
+│   ├── types.ts            # ゲーム状態・アイテム・設備・スナップショット型定義
+│   ├── recipes.ts          # 全3ステージのレシピ定義・判定ロジック
+│   ├── stages.ts           # 全3ステージマップ定義・1人練習通路定義
+│   └── protocol.ts         # 標準 JSON WebSocket メッセージ型定義
 ├── engine/
-│   ├── kitchenLogic.ts # 調理ステートマシン（切る・焼く・焦げ・盛り付け・皿洗い・提供・廃棄）
-│   ├── gameEngine.ts   # 権威サーバー用ゲームシミュレーション（移動・衝突・注文・スコア・タイマー）
-│   └── roomManager.ts  # 4桁ルーム管理・ソロ練習・再戦・20Hzティック管理
-├── server/
-│   ├── socketServer.ts # Express + Socket.IO サーバーファクトリ（結合テストからも利用）
-│   └── index.ts        # サーバー起動エントリポイント（PORT=process.env.PORT || 3000）
+│   ├── kitchenLogic.ts     # 調理ステートマシン（切る・焼く・炊飯・オーブン・皿洗い・提供）
+│   ├── gameEngine.ts       # 権威ゲームシミュレーション（移動・衝突・注文・スコア・タイマー）
+│   ├── roomSession.ts      # 1ルーム=1DO 向け WebSocket セッション＆切断猶予ロジック
+│   └── roomManager.ts      # 純粋ルーム管理ロジック
+├── worker/
+│   ├── index.ts            # Cloudflare Worker エントリーポイント（/api/health, /api/rooms, /api/ws/:roomCode, ASSETS）
+│   └── roomDurableObject.ts# KitchenRoomDO（Durable Object WebSocket アダプタ）
 └── client/
-    ├── main.ts         # ロビー・HUD・リザルト・Socket同期制御
-    ├── renderer.ts     # HTML5 Canvas 2D レンダラー（60fps補間・進捗ゲージ・焦げ警告演出）
-    ├── input.ts        # マルチタッチ仮想ジョイスティック＆ボタン＋PCキーボード入力
-    ├── network.ts      # Socket.IO クライアント・URLパラメータ解析・コピー補助
-    └── styles.css      # モバイル縦横レスポンシブ＆タッチ最適化CSS
-tests/                  # Vitest 単体・結合テスト一式
+    ├── main.ts             # ロビー・ステージ選択・HUD・リザルト・iOSズーム抑止制御
+    ├── network.ts          # 標準 WebSocket クライアント（ws/wss自動判定・ack・指数バックオフ再接続・ping/pong）
+    ├── renderer.ts         # HTML5 Canvas 2D レンダラー（同サイズ再代入0回ガード・60fps補間）
+    ├── ordersHud.ts        # 注文HUD差分更新コントローラ
+    ├── input.ts            # マルチタッチ仮想ジョイスティック＆ボタン＋PCキーボード入力
+    ├── orientation.ts      # 縦横判定・横画面ロック補助
+    └── styles.css          # 横持ち3カラム・タッチ最適化CSS
+tests/                      # Vitest 単体・結合テスト一式
 ```

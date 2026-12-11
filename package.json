@@ -1,33 +1,29 @@
 {
   "name": "pocket-kitchen",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "スマホ2台・2人協力で遊べるリアルタイム2Dクッキングゲーム（スマホ版オーバークック）",
   "type": "module",
   "scripts": {
-    "dev:server": "tsx watch src/server/index.ts",
+    "dev": "npm run build:client && wrangler dev",
+    "dev:worker": "wrangler dev",
     "dev:client": "vite",
     "build:client": "vite build",
-    "build:server": "tsc -p tsconfig.server.json",
-    "build": "npm run build:client && npm run build:server",
-    "start": "node dist/server/server/index.js",
+    "build": "npm run build:client && npm run typecheck",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:dry-run": "npm run build && wrangler deploy --dry-run"
   },
   "engines": {
     "node": ">=20.0.0"
   },
-  "dependencies": {
-    "express": "^4.21.2",
-    "socket.io": "^4.8.1"
-  },
   "devDependencies": {
-    "@types/express": "^5.0.0",
+    "@cloudflare/workers-types": "^4.20250503.0",
     "@types/node": "^22.10.5",
-    "socket.io-client": "^4.8.1",
-    "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "vite": "^6.0.7",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "wrangler": "^4.14.0"
   }
 }

@@ -206,6 +206,11 @@ const network = new NetworkClient({
   onGameState: (snapshot) => {
     handleGameSnapshot(snapshot);
   },
+  onRoomClosed: () => {
+    if (currentRoomCode) {
+      resetToLobbyEntry('ルームが終了しました。新しく作成するか再参加してください');
+    }
+  },
   onRoomError: (message) => {
     showLobbyError(message);
   },
