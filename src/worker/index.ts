@@ -69,7 +69,7 @@ export async function handleWorkerFetch(
     const body: HealthResponse = {
       ok: true,
       service: 'pocket-kitchen',
-      version: '1.2.0',
+      version: '1.3.0',
       runtime: 'cloudflare-workers',
     };
     return Response.json(body, {

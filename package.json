@@ -1,6 +1,6 @@
 {
   "name": "pocket-kitchen",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "スマホ2台・2人協力で遊べるリアルタイム2Dクッキングゲーム（スマホ版オーバークック）",
   "type": "module",
   "scripts": {

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Pocket Kitchen">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#4e2e1d" />
+      <stop offset="55%" stop-color="#2a1d17" />
+      <stop offset="100%" stop-color="#1c1917" />
+    </radialGradient>
+    <radialGradient id="haloGrad" cx="50%" cy="54%" r="42%">
+      <stop offset="0%" stop-color="#f97316" stop-opacity="0.34" />
+      <stop offset="70%" stop-color="#f97316" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="topBunGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="65%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+    <linearGradient id="botBunGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#c2630c" />
+    </linearGradient>
+    <linearGradient id="pattyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9a3412" />
+      <stop offset="100%" stop-color="#5c1d0c" />
+    </linearGradient>
+    <linearGradient id="hatGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="80%" stop-color="#f5f5f4" />
+      <stop offset="100%" stop-color="#e7e5e4" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app badge background -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <circle cx="256" cy="276" r="196" fill="url(#haloGrad)" />
+  <circle cx="256" cy="276" r="178" fill="none" stroke="#fbbf24" stroke-opacity="0.16" stroke-width="5" />
+
+  <!-- Ground shadow -->
+  <ellipse cx="256" cy="422" rx="138" ry="20" fill="#0c0a09" fill-opacity="0.55" />
+
+  <!-- Bottom Bun -->
+  <path d="M 122 362 L 390 362 C 390 398, 360 416, 256 416 C 152 416, 122 398, 122 362 Z" fill="url(#botBunGrad)" stroke="#7c2d12" stroke-width="6" stroke-linejoin="round" />
+
+  <!-- Seared Patty -->
+  <rect x="108" y="318" width="296" height="50" rx="25" fill="url(#pattyGrad)" stroke="#431407" stroke-width="6" />
+  <path d="M 142 332 L 370 332" stroke="#c2410c" stroke-opacity="0.5" stroke-width="6" stroke-linecap="round" />
+
+  <!-- Melted Cheddar Cheese -->
+  <path d="M 116 306 L 396 306 C 402 306, 404 318, 392 323 L 340 326 L 310 356 C 304 362, 294 362, 288 355 L 264 326 L 204 326 L 182 346 C 176 351, 168 351, 162 345 L 146 324 L 120 322 C 108 320, 110 306, 116 306 Z" fill="#facc15" stroke="#a16207" stroke-width="5" stroke-linejoin="round" />
+
+  <!-- Crisp Lettuce Frill -->
+  <path d="M 106 304 Q 128 282 152 298 Q 178 278 204 298 Q 230 278 256 298 Q 282 278 308 298 Q 334 278 360 298 Q 384 282 406 304 Q 384 320 358 312 Q 332 324 306 312 Q 280 324 256 312 Q 232 324 206 312 Q 180 324 154 312 Q 128 320 106 304 Z" fill="#22c55e" stroke="#14532d" stroke-width="5" stroke-linejoin="round" />
+
+  <!-- Fresh Tomato Slices -->
+  <rect x="128" y="278" width="120" height="26" rx="13" fill="#ef4444" stroke="#991b1b" stroke-width="5" />
+  <rect x="264" y="278" width="120" height="26" rx="13" fill="#ef4444" stroke="#991b1b" stroke-width="5" />
+
+  <!-- Top Bun Dome -->
+  <path d="M 118 274 C 118 190, 178 158, 256 158 C 334 158, 394 190, 394 274 C 394 284, 384 288, 372 288 L 140 288 C 128 288, 118 284, 118 274 Z" fill="url(#topBunGrad)" stroke="#7c2d12" stroke-width="6" stroke-linejoin="round" />
+  <!-- Top Bun Gloss Highlight -->
+  <path d="M 154 240 C 162 200, 198 182, 238 180" fill="none" stroke="#fef3c7" stroke-opacity="0.72" stroke-width="11" stroke-linecap="round" />
+  <!-- Sesame Seeds -->
+  <ellipse cx="182" cy="240" rx="10" ry="5.5" transform="rotate(-24 182 240)" fill="#fef3c7" />
+  <ellipse cx="222" cy="218" rx="10" ry="5.5" transform="rotate(-10 222 218)" fill="#fef3c7" />
+  <ellipse cx="268" cy="214" rx="10" ry="5.5" transform="rotate(8 268 214)" fill="#fef3c7" />
+  <ellipse cx="316" cy="226" rx="10" ry="5.5" transform="rotate(20 316 226)" fill="#fef3c7" />
+  <ellipse cx="348" cy="252" rx="10" ry="5.5" transform="rotate(28 348 252)" fill="#fef3c7" />
+
+  <!-- Fluffy Chef Hat (Toque) perched slightly tilted on top -->
+  <g transform="rotate(-9 256 162)">
+    <!-- Hat Crown Puffs -->
+    <circle cx="192" cy="116" r="38" fill="url(#hatGrad)" stroke="#44403c" stroke-width="6" />
+    <circle cx="320" cy="116" r="38" fill="url(#hatGrad)" stroke="#44403c" stroke-width="6" />
+    <circle cx="256" cy="96" r="48" fill="url(#hatGrad)" stroke="#44403c" stroke-width="6" />
+    <!-- Fill interior seam between puffs -->
+    <ellipse cx="256" cy="128" rx="76" ry="34" fill="url(#hatGrad)" />
+    <!-- Hat Band -->
+    <rect x="182" y="138" width="148" height="44" rx="12" fill="url(#hatGrad)" stroke="#44403c" stroke-width="6" />
+    <!-- Signature Orange Ribbon Stripe -->
+    <rect x="185" y="158" width="142" height="14" rx="4" fill="#f97316" />
+    <!-- Soft Pleat Lines -->
+    <path d="M 226 116 L 222 140 M 256 110 L 256 140 M 286 116 L 290 140" stroke="#d6d3d1" stroke-width="4" stroke-linecap="round" />
+  </g>
+
+  <!-- Sparkles -->
+  <path d="M 108 156 L 114 140 L 120 156 L 136 162 L 120 168 L 114 184 L 108 168 L 92 162 Z" fill="#fde68a" />
+  <path d="M 398 134 L 403 122 L 408 134 L 420 139 L 408 144 L 403 156 L 398 144 L 386 139 Z" fill="#fdba74" />
+  <circle cx="408" cy="196" r="7" fill="#fde68a" fill-opacity="0.85" />
+</svg>

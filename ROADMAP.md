@@ -1,49 +1,57 @@
 # ROADMAP — Pocket Kitchen（スマホ版オーバークック）
 
 ## 1. 最終ゴール
-- スマホ2台・2人協力で遊べるリアルタイム2Dクッキングゲーム（スマホ版オーバークック）を、**Cloudflare Workers + Durable Objects** 上でスリープなし・超低遅延に常時稼働させる。
-- GitHub（Publicリポジトリ：`pocket-kitchen`）と Cloudflare を連携し、`main` へのプッシュだけで数十秒で自動デプロイ・バージョンアップできる体制にする。
+- スマホ2台・2人協力で遊べるリアルタイム2Dクッキングゲーム（スマホ版オーバークック）を、**Cloudflare Workers + Durable Objects** 上でスリープなし・超低遅延に常時稼働させ、スマホのホーム画面から全画面アプリのように遊べる体験を提供する。
+- GitHub（Publicリポジトリ：`pocket-kitchen`）と Cloudflare を連携し、`main` へのプッシュだけで数十秒で自動デプロイ・バージョンアップできる体制を維持する。
 
 ## 2. 完了済みマイルストーン
 - **v1.0**: MVP（ハンバーガー3種・4桁ルームコード・スマホ横持ち・iOS Safariズーム/メモリ対策・切断猶予＆自動再復帰）
 - **v1.1**: 全3ステージ（クラシックバーガー／分断カウンター寿司／役割分担ピザ）・1人練習通路・ロビーでのステージ選択同期
+- **v1.2**: Cloudflare Workers + SQLite-backed Durable Objects + Workers Static Assets へ完全移行・本番公開（https://pocket-kitchen.na-to-ko-yu-1899.workers.dev/）
 
 ---
 
-## 3. v1.2 計画：Cloudflare Workers + Durable Objects 完全移行
+## 3. v1.3 計画：PWA対応（ホーム画面アイコン・全画面アプリ起動）
 
 ### 3-1. 最終ゴール＆方針
-- Render（Express + Socket.IO）構成から **Cloudflare Workers + SQLite-backed Durable Objects + Workers Static Assets** へ完全移行し、無料枠でスリープなし＆低遅延プレイを実現する。
-- ゲームロジック（`src/shared/*`, `src/engine/kitchenLogic.ts`, `src/engine/gameEngine.ts`）およびスマホ横持ちCanvasクライアント・iOS対策はそのまま維持し、**通信層のみ Socket.IO → 標準 WebSocket（JSONプロトコル）へ刷新**する。
+- iPhone（Safari）および Android（Chrome）の両方で「ホーム画面に追加 / アプリをインストール」に対応させ、アプリアイコンからURLバーなしの全画面・横向き優先で快適に起動できるようにする。
+- 既存のリアルタイム WebSocket 通信や将来のアップデート反映を絶対に阻害しない、安全で軽量な PWA 構成（追加ライブラリ不要）にする。
 
-### 3-2. 必須機能（v1.1 の全機能を劣化なく維持）
-- 全3ステージ（バーガー／分断カウンター寿司／役割分担ピザ）＆1人練習モード通路開放
-- 4桁ルームコード発行・URL共有（`?room=XXXX`）・ホストのステージ選択＆ゲスト画面へのリアルタイム同期
-- 永続 `clientId`・切断猶予（ロビー90秒／試合60秒）・自動再復帰・一時切断中の半透明「再接続中」バッジ
-- スマホ横持ち3カラムUI・iOS Safariズーム完全抑止・Canvas同サイズ再代入0回ガード・注文HUD差分更新
-- `/api/health` エンドポイント（バージョン・稼働確認用）
+### 3-2. 必須機能（標準セット）
+1. **Web App Manifest（`public/manifest.webmanifest`）**
+   - `name`: `"Pocket Kitchen"`、`short_name`: `"PocketKitchen"`
+   - `display`: `"standalone"`、`orientation`: `"landscape"`
+   - `start_url`: `"/"`、`scope`: `"/"`、アプリに合わせた `theme_color` / `background_color`
+   - `icons`: 192x192 / 512x512（`any` および `maskable`）
+2. **オリジナルアプリアイコン一式（`public/icons/`）**
+   - バーガー／シェフモチーフの視認性の高いオリジナルアイコンを生成・配置（PNG: 192x192, 512x512, maskable 512x512, iOS用 `apple-touch-icon.png` 180x180、SVGファビコン）
+3. **HTML メタタグ対応（`index.html`）**
+   - `<link rel="manifest" href="/manifest.webmanifest">`
+   - iOS Safari 対応：`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`, `apple-mobile-web-app-title`, `apple-touch-icon`, `theme-color`
+4. **軽量・安全な Service Worker（`public/sw.js`）＆登録ロジック**
+   - `/api/*` や WebSocket Upgrade、非GETリクエストは一切キャッシュせずそのままネットワークへ通す。
+   - ナビゲーション（HTML）はネットワーク優先（オフライン時のみフォールバック）＋ `skipWaiting` / `clients.claim` で、デプロイ後の最新版がキャッシュ詰まりせず即座に反映される設計にする。
+5. **ロビーの「ホーム画面に追加」小ガイドUI**
+   - すでにスタンドアロン（PWA）起動済みのときは自動非表示。
+   - ブラウザ通常表示時のみ、ロビー隅にコンパクトな「アプリとして追加」ボタン／案内を表示（Android Chrome で `beforeinstallprompt` が利用可能ならワンタップインストール発火、iOS Safari 等では「共有ボタン → ホーム画面に追加」の短い手順モーダル/パネルを表示）。
+   - 横持ちロビーの邪魔にならない省スペース設計。
 
-### 3-3. 技術スタック＆デプロイ構成
-- **ランタイム**: Cloudflare Workers（TypeScript）＋ `wrangler.jsonc`（または `wrangler.toml`）
-- **静的アセット配信**: Workers Static Assets（Vite ビルド出力 `dist/client` を Workers から直接配信）
-- **ルーム＆リアルタイム通信**: SQLite-backed Durable Objects（`new_sqlite_classes` により Workers 無料枠対応・1ルーム＝1 Durable Object、標準 WebSocket＋JSONメッセージ＋クライアント側自動再接続・ハートビート）
-- **不要構成の整理**: Express / Socket.IO / `render.yaml` / `Dockerfile` 等の旧Render構成をクリーンに整理し、Cloudflare 1本構成に統一
-- **デプロイ・更新**: GitHub 連携（Workers Builds）により `main` へプッシュするだけで自動デプロイ（手元からは `npx wrangler deploy` でも即時反映）
+### 3-3. 技術スタック＆進行計画（独立ブランチ `v1.3-pwa`）
+- 既存構成のまま（Vite `public/` 静的アセット＋Cloudflare Workers Static Assets、新規外部依存なし）。
+- 実装ステップ：
+  1. アイコン生成・`manifest.webmanifest`・`sw.js` 作成と `index.html` メタタグ追加
+  2. Service Worker 登録＆ロビーの「アプリとして追加」小ガイド実装（`src/client/pwa.ts` + `main.ts` + `styles.css`）
+  3. 自動テスト拡充（manifest 検証・アイコン存在＆サイズ検証・PWA判定/ガイド表示ロジック・`sw.js` の `/api/` 非キャッシュ検証）＋既存43テスト全件パス
+  4. `npm run typecheck`, `npm run build`, `npx wrangler deploy --dry-run` および `wrangler dev` での `/manifest.webmanifest` / `/sw.js` / アイコン配信スモークチェック
+  5. オーナー承認後 `main` マージ＆GitHubプッシュ（Cloudflare 自動反映）→ スマホ実機でホーム画面追加＆全画面起動確認
 
-### 3-4. 実装・進行計画（独立ブランチ `v1.2-cloudflare`）
-1. **プロジェクト設定刷新**: `wrangler` 設定（Static Assets + `new_sqlite_classes` Durable Object）、`package.json` スクリプト整理（`dev`, `build`, `test`, `deploy`）
-2. **サーバー・Durable Object 実装**: `src/worker/index.ts`（HTTP API・ルームコード作成・`/api/ws/:roomCode` へのルーティング）＋ `src/worker/roomDurableObject.ts`（1ルーム管理・ゲームループ・切断猶予・ステージ選択・再戦・WebSocket ブロードキャスト）
-3. **クライアント通信層刷新**: `src/client/network.ts` を Socket.IO から標準 WebSocket クライアント（JSONプロトコル・ack/タイムアウト・指数バックオフ自動再接続・`room:rejoin` 自動復帰）へ置き換え
-4. **自動テスト＆ローカル検証**: 既存40テスト＋WebSocket/Durable Objectルーム同期・切断復帰テストを全件パスさせ、ビルドエラー0＆ローカル `wrangler dev` でのHTTP/WebSocketスモークチェックを実施
-5. **オーナー確認・マージ＆Cloudflare本番デプロイ**: `main` マージ＆プッシュ後、Cloudflare GitHub連携（または `wrangler deploy`）で本番公開・疎通確認
-
-### 3-5. 完了条件
-- 型チェック・ビルドがエラー0で完了し、全自動テスト（全3ステージ・調理・WebSocket同期・切断復帰・iOS対策回帰テスト）が全件パスすること
-- ローカル `wrangler dev` で2人WebSocket同期＆ステージ選択のスモークチェックが通ること
-- オーナー承認後、`main` へマージ＆GitHubプッシュし、Cloudflare Workers 本番URLで稼働確認できること
+### 3-4. 完了条件
+- 型チェック・ビルド・`wrangler deploy --dry-run` がエラー0で、既存＋新規PWA自動テストが全件パスすること
+- `wrangler dev` スモークチェックで manifest / sw.js / アイコンが正しく配信され、`/api/health` や WebSocket 同期に影響がないこと
+- オーナー承認後、`main` へマージ＆GitHubプッシュし、Cloudflare 本番環境でスマホからホーム画面追加＆全画面起動できること
 
 ---
 
-## 4. 今後のバージョンアップ候補（v1.3以降）
-- v1.3: PWA化（ホーム画面アイコン・全画面起動）＋効果音（SE/BGM）・ダッシュ機能・ワンタップスタンプ
-- v1.4: ★1〜★3評価・Cloudflare D1 を使ったステージ別ハイスコアランキング
+## 4. 今後のバージョンアップ候補（v1.4以降）
+- v1.4: 効果音（SE/BGM）・ダッシュ機能・連続コンボ・ワンタップスタンプ
+- v1.5: ★1〜★3評価・Cloudflare D1 を使ったステージ別ハイスコアランキング

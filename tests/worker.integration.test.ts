@@ -122,7 +122,7 @@ describe('Cloudflare Worker router (src/worker/index.ts)', () => {
     expect(health).toEqual({
       ok: true,
       service: 'pocket-kitchen',
-      version: '1.2.0',
+      version: '1.3.0',
       runtime: 'cloudflare-workers',
     });
 
@@ -220,7 +220,7 @@ describe('NetworkClient (standard WebSocket client)', () => {
         return Response.json({
           ok: true,
           service: 'pocket-kitchen',
-          version: '1.2.0',
+          version: '1.3.0',
           runtime: 'cloudflare-workers',
         });
       }

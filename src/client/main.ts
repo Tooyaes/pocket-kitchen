@@ -11,6 +11,7 @@ import {
 } from './network.js';
 import { OrdersHudController } from './ordersHud.js';
 import { isPortraitMobileViewport, tryLockLandscape } from './orientation.js';
+import { PwaInstallController, registerServiceWorker } from './pwa.js';
 import { KitchenRenderer } from './renderer.js';
 
 function el<T extends HTMLElement>(id: string): T {
@@ -660,6 +661,15 @@ if (typeof ResizeObserver !== 'undefined') {
 
 // Initial orientation evaluation
 syncOrientationState();
+
+// PWA install helper & safe Service Worker registration
+new PwaInstallController({
+  installBtn: el<HTMLButtonElement>('btn-pwa-install'),
+  guidePanel: el<HTMLElement>('pwa-install-guide'),
+  guideText: el<HTMLElement>('pwa-guide-text'),
+  closeBtn: el<HTMLButtonElement>('btn-pwa-guide-close'),
+});
+void registerServiceWorker();
 
 // 60fps render loop
 function renderLoop(nowMs: number): void {
